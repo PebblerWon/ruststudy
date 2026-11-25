@@ -18,7 +18,7 @@ use crate::ui::overview_panel::OverviewPanel;
 use crate::ui::ranklist_panel::RanklistPanel;
 use stock_data::{PollingHandle, Quote};
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Debug)]
 pub enum DetailTarget {
     Index {
         secid: String, // 完整 secid："1.000001"——经 index_secid() 查表获得

@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use stock_data::{DataError, EastmoneyClient, PollingHandle, spawn_polling};
+use stock_data::{DataError, DetailQuote, EastmoneyClient, PollingHandle, TimeLine, spawn_polling};
 
 use crate::ui::overview_panel::NorthDeal;
 pub struct DataBridge {
@@ -182,6 +182,47 @@ impl DataBridge {
                 date: sg[0].date,
             })
             .map_err(|err| DataError::ProcessError(err.to_string()))
+        })
+    }
+
+    pub fn start_polling_quote_detail(
+        &self,
+        secid: String,
+        tx: async_channel::Sender<DetailQuote>,
+    ) -> PollingHandle {
+        let client = self.client.clone();
+
+        self.rt.block_on(async move {
+            spawn_polling(
+                move || {
+                    let client = client.clone();
+                    let secid = secid.clone();
+                    async move { client.quote_detail(&secid).await }
+                },
+                move |data| {
+                    let _ = tx.try_send(data);
+                },
+            )
+        })
+    }
+
+    pub fn start_polling_quote_timeline(
+        &self,
+        secid: String,
+        tx: async_channel::Sender<TimeLine>,
+    ) -> PollingHandle {
+        let client = self.client.clone();
+        self.rt.block_on(async move {
+            spawn_polling(
+                move || {
+                    let client = client.clone();
+                    let secid = secid.clone();
+                    async move { client.quote_timeline(&secid).await }
+                },
+                move |data| {
+                    let _ = tx.try_send(data);
+                },
+            )
         })
     }
 }

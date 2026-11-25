@@ -145,7 +145,7 @@ impl EastmoneyClient {
     }
     pub async fn index_quotes(&self) -> Result<Vec<IndexQuote>> {
         let url = format!(
-            "{}/ulist.np/get?fltt=2&secids={}&fields=f2,f3,f4,f6,f12,f14",
+            "{}/ulist.np/get?fltt=2&secids={}&fields=f2,f3,f4,f6,f12,f13,f14",
             self.base_q,
             INDEX_SECIDS.join(","),
         );
@@ -154,10 +154,12 @@ impl EastmoneyClient {
         let data = raw::take_data(&v, "ulist-index")?;
         let defaultrows: Vec<Value> = vec![];
         let rows = data["diff"].as_array().unwrap_or(&defaultrows);
+        print!("{:?}", rows);
         Ok(rows
             .iter()
             .map(|r| IndexQuote {
                 code: raw::str_field(r, "f12").to_string(),
+                market: raw::str_field(r, "f13").to_string(),
                 name: raw::str_field(r, "f14").to_string(),
                 price: raw::f64_field(r, "f2"),
                 change: raw::f64_field(r, "f4"),
@@ -380,5 +382,49 @@ impl EastmoneyClient {
                 .map(raw::parse_stock_board_row),
         );
         Ok(out)
+    }
+
+    /// 详情页快照（ulist.np，单 secid，指数/个股通用）。
+    /// ⚠️ secid 必须是完整形态：由入口侧携带（指数来自 f13.f12 拼接/查表兜底，§4.4.2 ②）；
+    /// 指数严禁走 secid() 规则函数（000001 会映射成平安银行 0.000001）；
+    /// 个股经 secid() 规则函数是安全的（§4.10.1）
+    pub async fn quote_detail(&self, secid: &str) -> Result<DetailQuote> {
+        let url = format!(
+            "{}/ulist.np/get?fltt=2&invt=2&secids={secid}\
+             &fields=f2,f3,f4,f5,f6,f8,f9,f12,f14,f15,f16,f17,f18,f20,f21,f23",
+            self.base_q,
+        );
+        let v = self.get_json(&url).await?;
+        let data = raw::take_data(&v, "ulist-quote-detail")?;
+        let default_arr = vec![];
+        let rows = data["diff"].as_array().unwrap_or(&default_arr);
+        rows.first()
+            .map(raw::parse_quote_detail_row)
+            .ok_or_else(|| DataError::Api(format!("quote_detail 空数据：{secid}")))
+    }
+
+    /// 当日分时（trends2，ndays 固定 1；指数/个股通用，f51-f58 字段契约一致；
+    /// 接口契约见 01 §1.5.4，2026-10-23 实测）
+    pub async fn quote_timeline(&self, secid: &str) -> Result<TimeLine> {
+        let url = format!(
+            "{}/stock/trends2/get?secid={secid}&fields1=f1,f2,f3,f7,f8\
+             &fields2=f51,f52,f53,f54,f55,f56,f57,f58&iscr=0&ndays=1",
+            self.base_his,
+        );
+        let v = self.get_json(&url).await?;
+        let data = raw::take_data(&v, "trends2-quote")?;
+        let default_arr = vec![];
+
+        let trends = data["trends"].as_array().unwrap_or(&default_arr);
+
+        Ok(TimeLine {
+            code: raw::str_field(data, "code").to_string(),
+            pre_close: raw::f64_field(data, "preClose"),
+            points: trends
+                .iter()
+                .filter_map(|l| l.as_str())
+                .filter_map(raw::parse_timeline_line)
+                .collect(),
+        })
     }
 }

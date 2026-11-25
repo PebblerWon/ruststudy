@@ -225,6 +225,8 @@ let content_elm = if let Some(detail) = &self.detail {
 **为什么必须查表而不能复用 `secid()`**：`secid()` 是个股市场规则（00/30 开头 → 深市 `0.`）。指数代码 `000001` 会被映射成 `0.000001`——深市**平安银行**；`399001` 的 39 前缀直接被拒。指数与个股是两套 secid 体系，01 §1.4.3 已明确"指数走显式 secid 常量，不经 secid() 规则函数"。
 
 > **个股入口不走这张表**：`secid()` 规则函数对个股完全可靠（60/68→`1.`、00/30→`0.`——它的缺陷只在指数代码撞车）；数据源自带 f13（market）+ f12（code）时优先 `f13.f12` 拼接，连规则都不用猜。两套入口各自可靠，详情页内部零反推（§4.10.1）。
+>
+> **总览入口也不走这张表了（2026-11-24 修订）**：`index_quotes` 加拉 f13，secid 直接 f13.f12 拼接（§4.4.2 ②）——查表函数保留作静态真值兜底与单测，不再是总览入口的消费方。
 
 ```rust
 // eastmoney.rs — INDEX_SECIDS 旁
@@ -340,7 +342,7 @@ pub fn parse_quote_detail_row(row: &Value) -> DetailQuote {
 ```rust
 impl EastmoneyClient {
     /// 详情页快照（ulist.np，单 secid，指数/个股通用）。
-    /// ⚠️ secid 必须是完整形态：指数经 index_secid() 查表获得；
+    /// ⚠️ secid 必须是完整形态：由入口侧携带（指数来自 f13.f12 拼接/查表兜底，§4.4.2 ②）；
     /// 指数严禁走 secid() 规则函数（000001 会映射成平安银行 0.000001）；
     /// 个股经 secid() 规则函数是安全的（§4.10.1）
     pub async fn quote_detail(&self, secid: &str) -> Result<DetailQuote> {
@@ -494,21 +496,27 @@ where
 // ① use 追加（when_some 需要 FluentBuilder，app.rs 已有同款导入先例）
 use gpui_kit::prelude::FluentBuilder as _;
 use crate::ui::app::{DetailTarget, StockAppState};   // StockAppState 已有，补 DetailTarget
-use stock_data::index_secid;
 
-// ② IndexSnapshot 增加 secid：None = 表外指数 → 卡片不可点
+// ② IndexSnapshot 增加 secid —— secid 来自数据源 f13+f12 拼接，不做查表反推
+//（2026-11-24 实测：ulist.f13 对指数有效，1=沪 / 0=深，fltt=2 下为数字；
+// 请求本身用 INDEX_SECIDS 构造，拼接结果与查表完全一致且更贴 §4.10.1 原则）
 pub struct IndexSnapshot {
     pub code: String,
-    pub secid: Option<String>, // 新增：完整 secid（"1.000001"）；查表失败为 None
+    pub secid: Option<String>, // 新增：完整 secid（"1.000001"）；数据源必返 f13，恒 Some，
+                               // Option + when_some 作防御性保留，供将来 secid 来源不可靠的入口复用
     pub name: String,
     // ...其余字段不动...
 }
+
+// 数据层联动三行：index_quotes fields 加 f13 → IndexQuote 加 market 字段 → parse 加一行
+// ⚠️ 实测另发现：错误市场前缀的 secid（如把 1.600519 传成 0.600519）被接口**静默丢弃**不报错——
+// secid 拼接出 bug 的症状是"详情页空数据"而非报错，排查先查入口拼接逻辑
 
 // update_snapshots 映射处同步补：
 let new_snapshots: Vec<IndexSnapshot> = new_snapshots
     .into_iter()
     .map(|quote| IndexSnapshot {
-        secid: index_secid(&quote.code).map(String::from), // 新增
+        secid: Some(format!("{}.{}", quote.market, quote.code)), // f13.f12 拼接
         code: quote.code,
         // ...
     })
@@ -560,7 +568,16 @@ fn render_snapshot_card(&self, ix: usize, snap: &IndexSnapshot, cx: &mut Context
 ```rust
 // theme.rs 追加（仿照 UP_COLOR 的定义方式，02 §2.2 先例）
 /// 均价线 —— 橙黄，与红涨/绿跌语义色区分
-pub const AVG_PRICE_COLOR: Rgba = rgb(0xE6A23C);
+pub const fn rgb_const(hex: u32) -> Rgba {
+    Rgba {
+        r: ((hex >> 16) & 0xFF) as f32 / 255.0,
+        g: ((hex >> 8) & 0xFF) as f32 / 255.0,
+        b: (hex & 0xFF) as f32 / 255.0,
+        a: 1.0,
+    }
+}
+pub const AVG_PRICE_COLOR: Rgba = rgb_const(0xE6A23C);
+
 ```
 
 ### 4.4.4 DetailPanel（ui/detail_panel.rs，新建）
@@ -927,7 +944,7 @@ async fn smoke_quote_detail_and_timeline() {
 
 ## 4.8 踩坑清单（实现前通读）
 
-1. **指数 secid 严禁走 `secid()`，个股入口不受此限**：个股规则会把 000001 映射成平安银行 `0.000001`，指数入口唯一来源是 `index_secid()` 查表；个股入口走 `secid()` 规则函数是安全的（缺陷只在指数代码撞车），数据源自带 f13+f12 时优先拼接（§4.2.1 / §4.10.1）。全链路禁止任何环节从 code 反推市场。
+1. **指数 secid 严禁走 `secid()`，个股入口不受此限**：个股规则会把 000001 映射成平安银行 `0.000001`。指数入口 secid 主来源是数据源 f13.f12 拼接（2026-11-24 实测 ulist f13 有效，§4.4.2 ②），`index_secid()` 查表保留作静态真值兜底；个股入口走 `secid()` 规则函数是安全的（缺陷只在指数代码撞车），f13+f12 可拼时优先拼接（§4.2.1 / §4.10.1）。全链路禁止任何环节从 code 反推市场。⚠️ 错误前缀的 secid 会被接口**静默丢弃**不报错（实测把 1.600519 传成 0.600519 则无该行返回）——拼接出 bug 的症状是"空数据"而非报错，排查先查入口拼接。
 2. **PollingHandle drop 不停任务**：详情页关闭/替换前必须显式 `stop_polling()`（§4.1.4 close_detail）。漏掉的后果：返回总览后每 5s 仍打 quote_detail + trends2；把 6 张卡各点一遍 = 12 个僵尸轮询任务，限速桶被拖慢，总览刷新跟着变卡。
 3. **双图表叠层必须同 y_domain + 同 y_axis + 同 y_tick_format**：两层各自测量刻度 gutter，文案不同 → gutter 宽度不同 → 绘图区左缘错位 → 两条线 x 对不上。这是叠层方案唯一的对齐契约。
 4. **y_domain 相等时 LineChart 整图不画**：横盘日/异常数据（pre_close=0）必须走 `y_domain()` 的最小振幅兜底 + 空态占位，否则详情页白屏一块。

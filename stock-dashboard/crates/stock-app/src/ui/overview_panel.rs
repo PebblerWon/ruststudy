@@ -3,13 +3,15 @@ use std::sync::Arc;
 use crate::{
     bridge::{self, DataBridge},
     ui::{
-        app::StockAppState,
+        app::{DetailTarget, StockAppState},
+        polling_util::spawn_polling_loop,
         theme::{AppThemePalette, theme_palette},
     },
 };
 use async_channel::Sender;
 use gpui_kit::{
     base::{StyledExt, h_flex, v_flex},
+    prelude::FluentBuilder,
     *,
 };
 use stock_data::{IndexQuote, MarketFundFlow, MarketSnapshot, PollingHandle, StockBoard};
@@ -63,7 +65,7 @@ impl OverviewPanel {
         // })
         // .detach();
 
-        let polling_handle1 = Self::spawn_polling_loop(
+        let polling_handle1 = spawn_polling_loop(
             bridge.clone(),
             cx,
             |bridge, tx| bridge.start_polling_index_quotes(tx),
@@ -85,7 +87,7 @@ impl OverviewPanel {
         // })
         // .detach();
 
-        let polling_handle2 = Self::spawn_polling_loop(
+        let polling_handle2 = spawn_polling_loop(
             bridge.clone(),
             cx,
             |bridge, tx| bridge.start_polling_market_fund_flow(tx),
@@ -94,7 +96,7 @@ impl OverviewPanel {
             },
         );
 
-        let polling_handle3 = Self::spawn_polling_loop(
+        let polling_handle3 = spawn_polling_loop(
             bridge.clone(),
             cx,
             |bridge, tx| bridge.start_polling_northbound_summary(tx),
@@ -103,7 +105,7 @@ impl OverviewPanel {
                 s.north_summary = data.first().cloned();
             },
         );
-        let polling_handle4 = Self::spawn_polling_loop(
+        let polling_handle4 = spawn_polling_loop(
             bridge.clone(),
             cx,
             |bridge, tx| bridge.start_polling_industry_board(tx),
@@ -148,31 +150,6 @@ impl OverviewPanel {
         }
     }
 
-    fn spawn_polling_loop<T, G, F>(
-        bridge: Arc<DataBridge>,
-        cx: &mut Context<Self>,
-        get_fn: G,
-        update: F,
-    ) -> PollingHandle
-    where
-        T: Send + 'static,
-        G: Fn(Arc<DataBridge>, Sender<T>) -> PollingHandle + 'static,
-        F: Fn(&mut OverviewPanel, T) + 'static,
-    {
-        let (tx, rx) = async_channel::unbounded::<T>();
-
-        cx.spawn(async move |this, cx| {
-            while let Ok(data) = rx.recv().await {
-                let _ = this.update(cx, |s, cx| {
-                    update(s, data);
-                    cx.notify();
-                });
-            }
-        })
-        .detach();
-        let polling_handle1 = get_fn(bridge, tx);
-        polling_handle1
-    }
     fn handle_app_state_change(&mut self, _state: Entity<StockAppState>, cx: &mut Context<Self>) {
         let all_a_codes = &_state.read(cx).all_a_codes;
         let bridge = self._bridge.clone();
@@ -194,12 +171,12 @@ impl OverviewPanel {
         }
     }
     fn update_snapshots(&mut self, new_snapshots: Vec<IndexQuote>) {
-        // println!("receive index_quotes: {:?}", new_snapshots);
+        println!("receive index_quotes: {:?}", new_snapshots);
         let new_snapshots: Vec<IndexSnapshot> = new_snapshots
             .into_iter()
             .map(|quote| IndexSnapshot {
-                code: quote.code,
-                secid: None,
+                code: quote.code.clone(),
+                secid: Some(format!("{}.{}", quote.market, quote.code.clone())),
                 name: quote.name,
                 last_price: quote.price,
                 change: quote.change,
@@ -219,7 +196,7 @@ impl OverviewPanel {
             self.snapshots
                 .iter()
                 .enumerate()
-                .map(|(ix, snap)| self.render_snapshot_card(ix, snap)),
+                .map(|(ix, snap)| self.render_snapshot_card(ix, snap, cx)),
         )
     }
 
@@ -241,13 +218,33 @@ impl OverviewPanel {
             .rounded_xl()
             .hover(|style| style.shadow_md())
     }
-    fn render_snapshot_card(&self, ix: usize, snap: &IndexSnapshot) -> impl IntoElement {
+    fn render_snapshot_card(
+        &self,
+        ix: usize,
+        snap: &IndexSnapshot,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let color = match snap.change_pct >= 0.0 {
             true => self.theme.color_rise,
             false => self.theme.color_fall,
         };
         let theme = self.theme;
+        let secid = snap.secid.clone();
+        let code = snap.code.clone();
+        let name = snap.name.clone();
         self.card(("index-card", ix))
+            .when_some(secid.clone(), |el, secid| {
+                el.on_click(cx.listener(move |this, _, _, cx| {
+                    this.app_state.update(cx, |s, cx| {
+                        s.active_detail = Some(DetailTarget::Index {
+                            secid: secid.clone(),
+                            code: code.clone(),
+                            name: name.clone(),
+                        });
+                        cx.notify();
+                    })
+                }))
+            })
             .child(
                 div()
                     .text_sm()

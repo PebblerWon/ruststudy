@@ -1,6 +1,19 @@
-use gpui_kit::{Context, Hsla, Render, rgb};
+use gpui_kit::{Context, Hsla, Render, Rgba, rgb};
 
 use gpui_kit::component::ActiveTheme as _;
+
+// gpui 的 rgb() 不是 const fn（内部用 to_be_bytes().map()），const 声明处无法直接调用；
+// Rgba 字段全 pub，故手写 const fn 复刻其语义（大端取字节 /255），与 gpui_fast::rgb 产物一致
+pub const fn rgb_const(hex: u32) -> Rgba {
+    Rgba {
+        r: ((hex >> 16) & 0xFF) as f32 / 255.0,
+        g: ((hex >> 8) & 0xFF) as f32 / 255.0,
+        b: (hex & 0xFF) as f32 / 255.0,
+        a: 1.0,
+    }
+}
+
+pub const AVG_PRICE_COLOR: Rgba = rgb_const(0xE6A23C);
 
 #[derive(Debug, Clone, Copy)]
 pub struct AppThemePalette {

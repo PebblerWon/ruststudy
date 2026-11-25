@@ -26,6 +26,7 @@ pub struct Quote {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct IndexQuote {
     pub code: String,
+    pub market: String,
     pub name: String,
     pub price: f64,
     pub change: f64,
@@ -236,4 +237,29 @@ pub struct StockBoard {
     pub fall_count: u32,
     pub leading_stock: String,
     pub leading_stock_change_percent: f64,
+}
+
+/// 详情页快照（行情头）——指数/个股通用，按 secid 参数化
+/// ⚠️ 单位契约：成交额亿元、成交量万手（出口归一，UI 禁止再换算）
+/// 个股扩展字段全部 Option：指数接口返 "-" → None → UI 不渲染该行（无需类型判断）
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct DetailQuote {
+    pub code: String,
+    pub name: String,
+    pub price: f64,
+    pub change: f64,
+    pub change_pct: f64,
+    pub open: f64,
+    pub high: f64,
+    pub low: f64,
+    pub pre_close: f64,
+    pub amount: f64, // 亿元
+    pub volume: f64, // 万手（个股极小成交量可能 <0.1，MVP 统一 {:.2} 万手，不做动态单位）
+
+    // ---- 个股扩展（指数为 None；字段号见 01 §1.5 ulist 契约）----
+    pub turnover_rate: Option<f64>, // 换手率 %（f8）
+    pub pe: Option<f64>,            // 市盈率·动（f9）
+    pub pb: Option<f64>,            // 市净率（f23）
+    pub total_mv: Option<f64>,      // 总市值 亿元（f20，元→亿）
+    pub circ_mv: Option<f64>,       // 流通市值 亿元（f21，元→亿）
 }

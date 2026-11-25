@@ -51,6 +51,11 @@ pub fn f64_field(v: &Value, key: &str) -> f64 {
         _ => 0.0,
     }
 }
+
+/// 提取数值字段：Number 直接取；String 尝试 parse（"-" 等失败归 0）；null 归 0
+pub fn opt_f64_field(v: &Value, key: &str) -> Option<f64> {
+    v[key].as_f64()
+}
 /// datacenter 日期 "2026-11-09 00:00:00" → NaiveDate（截前 10 位）
 pub fn dc_date(v: &Value, key: &str) -> Option<chrono::NaiveDate> {
     str_field(v, key)
@@ -271,5 +276,27 @@ pub fn parse_stock_board_row(row: &Value) -> StockBoard {
         fall_count: f64_field(row, "f105") as u32,
         leading_stock: str_field(row, "f128").trim().to_string(),
         leading_stock_change_percent: f64_field(row, "f136"),
+    }
+}
+
+pub fn parse_quote_detail_row(row: &Value) -> DetailQuote {
+    DetailQuote {
+        code: str_field(row, "f12").to_string(),
+        name: str_field(row, "f14").to_string(),
+        price: f64_field(row, "f2"),
+        change: f64_field(row, "f4"),
+        change_pct: f64_field(row, "f3"),
+        open: f64_field(row, "f17"),
+        high: f64_field(row, "f15"),
+        low: f64_field(row, "f16"),
+        pre_close: f64_field(row, "f18"),
+        amount: norm::yuan_to_yi(f64_field(row, "f6")), // 元 → 亿元
+        volume: norm::shou_to_wanshou(f64_field(row, "f5")), // 手 → 万手
+        // 个股扩展："-" → None（指数）；数值 → Some（个股）
+        turnover_rate: opt_f64_field(row, "f8"),
+        pe: opt_f64_field(row, "f9"),
+        pb: opt_f64_field(row, "f23"),
+        total_mv: opt_f64_field(row, "f20").map(norm::yuan_to_yi), // 元 → 亿元
+        circ_mv: opt_f64_field(row, "f21").map(norm::yuan_to_yi),
     }
 }
