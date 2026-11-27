@@ -62,11 +62,11 @@ impl EastmoneyClient {
         })
     }
 
+    /// GET JSON。失败时直接报错，由轮询层 backoff 兜底（退避 1→30s 后重试下一轮）。
     async fn get_json(&self, url: &str) -> Result<Value> {
         self.limiter.acquire().await;
-        let text = self.http.get(url).send().await?;
-        let text = text.error_for_status()?.text().await?;
-
+        let resp = self.http.get(url).send().await?;
+        let text = resp.error_for_status()?.text().await?;
         if text.trim().is_empty() {
             return Err(DataError::Api(format!("接口返回空响应: {url}")));
         }
@@ -177,16 +177,17 @@ impl EastmoneyClient {
     ///       已按 is_suspended 剔除，不参与 total 与涨跌统计
     /// ⚠️ 3. B 股（沪 m:1+t:3 / 深 m:0+t:7，共 114 条）不在统计内：官方口径含 B 公司，
     ///       但 B 股流动性趋零，涨跌家数无参考价值
-    /// 实测在市+停牌+退市约 5900+ 条，pz=100 约 60 页；100 页上限足够，防死循环兼兜底
+    /// pz=500（web 版已验证的批量上限）：在市+停牌+退市约 5900+ 条只需 12 页；
+    /// 60 页上限防死循环兼兑底。页数越多越受共享令牌桶（200ms/req）拖累
     pub async fn market_snapshot(&self) -> Result<MarketSnapshot> {
         let fs = "m:1+t:2,m:0+t:6,m:0+t:80,m:1+t:23,m:0+t:81+s:2048"; // 沪主板+深主板+创业板+科创板+北交所
         let fields = "f2,f3,f5,f6,f8,f12,f13,f14,f20,f21";
         let mut total = 0usize;
         let mut rows: Vec<Quote> = Vec::new();
 
-        for pn in 1..=100 {
+        for pn in 1..=60 {
             let url = format!(
-                "{}/clist/get?pn={pn}&pz=100&po=1&np=1&fltt=2&invt=2&fid=f3&fs={fs}&fields={fields}",
+                "{}/clist/get?pn={pn}&pz=500&po=1&np=1&fltt=2&invt=2&fid=f3&fs={fs}&fields={fields}",
                 self.base_q,
             );
             let v = self.get_json(&url).await?;

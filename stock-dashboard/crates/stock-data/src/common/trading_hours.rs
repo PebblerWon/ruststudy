@@ -47,6 +47,8 @@ impl TradingPhase {
     pub fn poll_interval_secs(self) -> u64 {
         match self {
             TradingPhase::Morning | TradingPhase::Afternoon | TradingPhase::Auction => 5,
+            // 午休：指数不再变动，但对齐 web 版默认 15s 节奏，避免感知“卡死”
+            TradingPhase::LunchBreak => 15,
             _ => 60,
         }
     }

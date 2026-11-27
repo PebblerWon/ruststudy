@@ -1,14 +1,13 @@
 use std::sync::Arc;
 
 use crate::{
-    bridge::{self, DataBridge},
+    bridge::DataBridge,
     ui::{
         app::{DetailTarget, StockAppState},
         polling_util::spawn_polling_loop,
         theme::{AppThemePalette, theme_palette},
     },
 };
-use async_channel::Sender;
 use gpui_kit::{
     base::{StyledExt, h_flex, v_flex},
     prelude::FluentBuilder,
@@ -114,8 +113,17 @@ impl OverviewPanel {
                 s.industry_board = data;
             },
         );
-        cx.observe(&app_state, Self::handle_app_state_change)
-            .detach();
+        // 市场快照与 all_a_codes 无数据依赖（market_snapshot 自己分页拉全市场），
+        // 直接启动：曾经由 observe(all_a_codes 就绪) 才启动，首屏白等一次
+        // 代码列表请求（~1s）还把它挂在点击 active_detail 也能触发的 observe 上
+        let polling_handle5 = spawn_polling_loop(
+            bridge.clone(),
+            cx,
+            |bridge, tx| bridge.start_polling_market_snapshot(tx),
+            |s, data| {
+                s.market_snapshot = Some(data);
+            },
+        );
 
         let north_deal_bridge = bridge.clone();
         cx.spawn(async move |this, cx| {
@@ -138,6 +146,7 @@ impl OverviewPanel {
                 polling_handle2,
                 polling_handle3,
                 polling_handle4,
+                polling_handle5,
             ],
             theme,
             app_state,
@@ -150,26 +159,6 @@ impl OverviewPanel {
         }
     }
 
-    fn handle_app_state_change(&mut self, _state: Entity<StockAppState>, cx: &mut Context<Self>) {
-        let all_a_codes = &_state.read(cx).all_a_codes;
-        let bridge = self._bridge.clone();
-        if let Some(codes) = all_a_codes {
-            if codes.len() > 0 {
-                let (tx, rx) = async_channel::unbounded::<stock_data::MarketSnapshot>();
-                let _ = bridge.start_polling_market_snapshot(tx);
-                cx.spawn(async move |this, cx| {
-                    while let Ok(market_snapshot) = rx.recv().await {
-                        let _ = this.update(cx, |s, cx| {
-                            // s.last_refresh = Some(chrono::Local::now());
-                            s.market_snapshot = Some(market_snapshot);
-                            cx.notify();
-                        });
-                    }
-                })
-                .detach();
-            }
-        }
-    }
     fn update_snapshots(&mut self, new_snapshots: Vec<IndexQuote>) {
         println!("receive index_quotes: {:?}", new_snapshots);
         let new_snapshots: Vec<IndexSnapshot> = new_snapshots

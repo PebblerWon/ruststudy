@@ -43,7 +43,7 @@ impl DetailPanel {
             cx,
             move |bridge, tx| bridge.start_polling_quote_detail(secid1.clone(), tx),
             |view, data| {
-                println!("start_polling_quote_detail {:?}", data);
+                // println!("start_polling_quote_detail {:?}", data);
 
                 view.detail = Some(data);
             },
@@ -54,7 +54,7 @@ impl DetailPanel {
             cx,
             move |bridge, tx| bridge.start_polling_quote_timeline(secid2.clone(), tx),
             |view, data| {
-                println!("start_polling_quote_timeline {:?}", data);
+                // println!("start_polling_quote_timeline {:?}", data);
                 view.timeline = Some(data)
             },
         );

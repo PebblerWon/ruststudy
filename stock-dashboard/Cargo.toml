@@ -8,13 +8,16 @@ tokio = { version = "1", features = ["full"] }
 
 
 # HTTP & WebSocket
-reqwest = { version = "0.12", features = ["json"] }
+# rustls：push2.eastmoney.com 的 CDN 会向允许重协商的客户端（schannel/native-tls）
+# 发起 TLS 重协商并断连，rustls 默认拒绝重协商，实测连通正常（examples/probe_latency）
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 tokio-tungstenite = { version = "0.26", features = ["native-tls"] }
 futures-util = "0.3"
 
 # 序列化
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+encoding_rs = "0.8"   # 腾讯行情接口 qt.gtimg 返回 GBK
 
 # 数据处理
 polars = { version = "0.46", features = ["lazy", "temporal", "parquet"] }

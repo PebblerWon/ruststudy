@@ -1,10 +1,12 @@
 use std::sync::Arc;
-use stock_data::{DataError, DetailQuote, EastmoneyClient, PollingHandle, TimeLine, spawn_polling};
+use stock_data::{DataError, DetailQuote, EastmoneyClient, PollingHandle, TimeLine, spawn_polling, TencentClient};
 
 use crate::ui::overview_panel::NorthDeal;
 pub struct DataBridge {
     rt: tokio::runtime::Runtime,
     pub client: Arc<EastmoneyClient>,
+    /// 行情快照走腾讯（qt.gtimg）：push2 的 WAF 随机断连，见 stock-data/data/tencent.rs
+    tencent: Arc<TencentClient>,
 }
 
 impl DataBridge {
@@ -15,8 +17,9 @@ impl DataBridge {
             .build()?;
 
         let client = Arc::new(EastmoneyClient::new()?);
+        let tencent = Arc::new(TencentClient::new()?);
 
-        Ok(Self { rt, client })
+        Ok(Self { rt, client, tencent })
     }
 
     /// 一次性请求：在 gpui 后台线程阻塞驱动 tokio future。
@@ -48,18 +51,20 @@ impl DataBridge {
 
     /// 启动轮询：任务跑在 tokio runtime 内，结果经 tx 推给 UI。
     /// 返回句柄由 UI 侧保存（窗口关闭/退出时 stop）。
+    /// 数据源：腾讯 qt.gtimg（web 版同源；push2 随机断连后切换，
+    /// 契约见 stock-data/data/tencent.rs。IndexQuote 模型不变，UI 层零改动）
     pub fn start_polling_index_quotes(
         &self,
         tx: async_channel::Sender<Vec<stock_data::IndexQuote>>,
     ) -> PollingHandle {
-        let client = self.client.clone();
+        let tencent = self.tencent.clone();
         // spawn_polling 内部 tokio::spawn，必须在 runtime 上下文里调用
 
         self.rt.block_on(async move {
             spawn_polling(
                 move || {
-                    let client = client.clone();
-                    async move { client.index_quotes().await }
+                    let tencent = tencent.clone();
+                    async move { tencent.index_quotes().await }
                 },
                 move |data| {
                     let _ = tx.try_send(data);
@@ -88,19 +93,6 @@ impl DataBridge {
             )
         })
     }
-    pub fn get_all_a_codes(
-        &self,
-        tx: async_channel::Sender<Arc<Vec<String>>>,
-    ) -> Result<(), DataError> {
-        let client = self.client.clone();
-        self.rt.block_on(async move {
-            let data = client.get_all_a_codes().await.unwrap_or(Arc::new(vec![]));
-
-            tx.try_send(data)
-                .map_err(|err| DataError::ProcessError(err.to_string()))
-        })
-    }
-
     /// 启动轮询：查询市场行情
     pub fn start_polling_northbound_summary(
         &self,

@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use async_channel::Sender;
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::sidebar::{
@@ -12,11 +11,10 @@ use gpui_kit::prelude::FluentBuilder as _;
 
 use gpui_kit::*;
 
-use crate::bridge::{self, DataBridge};
+use crate::bridge::DataBridge;
 use crate::ui::detail_panel::DetailPanel;
 use crate::ui::overview_panel::OverviewPanel;
 use crate::ui::ranklist_panel::RanklistPanel;
-use stock_data::{PollingHandle, Quote};
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum DetailTarget {
@@ -51,14 +49,12 @@ impl DetailTarget {
     }
 }
 pub struct StockAppState {
-    pub all_a_codes: Option<Arc<Vec<String>>>,
     pub active_detail: Option<DetailTarget>,
 }
 
 impl StockAppState {
     pub fn new() -> Self {
         Self {
-            all_a_codes: None,
             active_detail: None,
         }
     }
@@ -108,7 +104,6 @@ impl StockApp {
 
         cx.observe(&app_state, Self::handle_detail_change).detach();
 
-        Self::init_data(cx, bridge.clone());
         Self {
             collapsed: false,
             active_key: menus[0].key.clone(),
@@ -117,24 +112,6 @@ impl StockApp {
             app_state,
             detail: None,
         }
-    }
-
-    fn init_data(cx: &mut Context<Self>, bridge: Arc<DataBridge>) {
-        let _bridge = bridge.clone();
-        cx.spawn(async move |this, cx| {
-            let (tx, rx) = async_channel::unbounded::<Arc<Vec<String>>>();
-            let _ = _bridge.get_all_a_codes(tx);
-            while let Ok(quotes) = rx.recv().await {
-                let _ = this.update(cx, |s, cx| {
-                    s.app_state.update(cx, |app_state, cx| {
-                        app_state.all_a_codes = Some(quotes);
-                        cx.notify();
-                    });
-                    cx.notify();
-                });
-            }
-        })
-        .detach();
     }
 
     fn handle_detail_change(&mut self, _e: Entity<StockAppState>, cx: &mut Context<Self>) {

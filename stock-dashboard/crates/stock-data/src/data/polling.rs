@@ -1,7 +1,5 @@
-use super::eastmoney::EastmoneyClient;
-use crate::common::trading_hours::{self, TradingPhase};
-use crate::{DataError, Quote, data};
-use std::sync::Arc;
+use crate::common::trading_hours;
+use crate::DataError;
 use std::time::Duration;
 use tokio::sync::watch;
 
@@ -36,12 +34,12 @@ where
                 trading_hours::phase(t, w)
             };
 
+            // 周期统一收敛到 TradingPhase::poll_interval_secs：
+            // 盘中/集合竞价 5s、午休 15s（对齐 web 版默认节奏）、其余 60s
             let period = if backoff_secs > 0 {
                 backoff_secs
-            } else if phase == TradingPhase::Morning || phase == TradingPhase::Afternoon {
-                5
             } else {
-                60
+                phase.poll_interval_secs()
             };
 
             match fetch().await {
