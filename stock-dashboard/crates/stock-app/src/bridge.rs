@@ -35,12 +35,20 @@ impl DataBridge {
         tx: async_channel::Sender<stock_data::MarketSnapshot>,
     ) -> PollingHandle {
         let client = self.client.clone();
+        let tencent = self.tencent.clone();
         // spawn_polling 内部 tokio::spawn，必须在 runtime 上下文里调用
+        // 数据源：腾讯批量行情（每批 500 只 × 12 批 ≈ 1-2s，替代东财 push2
+        // clist 分页的 12.5s/轮且不受 WAF 坏窗口影响，契约见 tencent.rs）。
+        // 代码列表走东财 linkdiary（24h 内存缓存，仅首轮实际请求一次）
         self.rt.block_on(async move {
             spawn_polling(
                 move || {
                     let client = client.clone();
-                    async move { client.market_snapshot().await }
+                    let tencent = tencent.clone();
+                    async move {
+                        let codes = client.get_all_a_codes().await?;
+                        tencent.market_snapshot(&codes).await
+                    }
                 },
                 move |snapshot| {
                     let _ = tx.try_send(snapshot);

@@ -15,7 +15,7 @@
 use std::time::Duration;
 
 use crate::common::error::{DataError, Result};
-use crate::common::models::IndexQuote;
+use crate::common::models::{IndexQuote, MarketSnapshot};
 
 /// 总览页 6 大指数的腾讯 key（顺序即展示顺序，与东财 INDEX_SECIDS 一致）
 pub const INDEX_KEYS: [&str; 6] = [
@@ -30,6 +30,9 @@ pub const INDEX_KEYS: [&str; 6] = [
 const QT_URL: &str = "https://qt.gtimg.cn/q";
 /// 覆盖到 f[37]（成交额）；web 版 filterTencentRows 同款完整性门槛
 const MIN_FIELDS: usize = 38;
+/// 全市场批量行情的每批代码数。实测一批 500 只：URL ~4.5KB、
+/// 响应 ~238KB 均无压力（2026-11-27）
+const BATCH_SIZE: usize = 500;
 
 #[derive(Clone)]
 pub struct TencentClient {
@@ -82,6 +85,47 @@ impl TencentClient {
                 })
             })
             .collect()
+    }
+
+    /// 全市场行情统计。代码列表由调用方提供（东财 linkdiary 24h 缓存，
+    /// 元素自带 sh/sz/bj 前缀，可直接当腾讯 key 用）。
+    /// 每批 500 只分批拉，12 批串行 ≈ 1-2s，替代东财 push2 clist 的
+    /// 12 页分页（12.5s/轮且受 WAF 坏窗口影响）。
+    /// 统计口径与东财版对齐：现价解析失败或为 0（停牌/退市档案行）
+    /// 不计入，保证 up+down+flat == total；涨跌停沿用 ≥9.9% 近似。
+    pub async fn market_snapshot(&self, codes: &[String]) -> Result<MarketSnapshot> {
+        if codes.is_empty() {
+            return Err(DataError::Api("股票代码列表为空".into()));
+        }
+        // (涨跌幅%, 成交额万元)
+        let mut rows: Vec<(f64, f64)> = Vec::with_capacity(codes.len());
+        for batch in codes.chunks(BATCH_SIZE) {
+            let wanted: Vec<&str> = batch.iter().map(String::as_str).collect();
+            let text = self.get_text(&batch.join(",")).await?;
+            for (_key, f) in parse_rows(&text, &wanted) {
+                // f[3] 现价：解析失败或为 0 视为停牌/退市档案行，不计入统计
+                if !matches!(
+                    f.get(3).and_then(|s| s.trim().parse::<f64>().ok()),
+                    Some(p) if p > 0.0
+                ) {
+                    continue;
+                }
+                let pct: f64 = f.get(32).and_then(|s| s.trim().parse().ok()).unwrap_or(0.0);
+                let amount_wan: f64 = f.get(37).and_then(|s| s.trim().parse().ok()).unwrap_or(0.0);
+                rows.push((pct, amount_wan));
+            }
+        }
+
+        Ok(MarketSnapshot {
+            total: rows.len(),
+            up_count: rows.iter().filter(|(p, _)| *p > 0.0).count(),
+            down_count: rows.iter().filter(|(p, _)| *p < 0.0).count(),
+            flat_count: rows.iter().filter(|(p, _)| *p == 0.0).count(),
+            limit_up: rows.iter().filter(|(p, _)| *p >= 9.9).count(),
+            limit_down: rows.iter().filter(|(p, _)| *p <= -9.9).count(),
+            // 腾讯万元 → 亿（与东财版 yuan→亿 同口径）
+            total_amount: rows.iter().map(|(_, a)| a).sum::<f64>() / 1e4,
+        })
     }
 }
 
