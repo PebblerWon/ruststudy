@@ -111,7 +111,7 @@ impl StockApp {
         Self::init_data(cx, bridge.clone());
         Self {
             collapsed: false,
-            active_key: menus[1].key.clone(),
+            active_key: menus[0].key.clone(),
             menus,
             _bridge: bridge.clone(),
             app_state,

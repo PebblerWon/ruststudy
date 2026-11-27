@@ -3,6 +3,7 @@ use std::sync::Arc;
 use gpui_kit::{
     base::{StyledExt, h_flex},
     component::ActiveTheme,
+    prelude::FluentBuilder,
     *,
 };
 use stock_data::{DetailQuote, PollingHandle, TimeLine};
@@ -128,8 +129,80 @@ impl DetailPanel {
 
     fn render_quote_grid(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme_palette(cx);
-        let d = self.detail.as_ref();
-        div()
+        let detail = self.detail.as_ref();
+        if let Some(d) = detail {
+            let color = match d.price >= d.pre_close {
+                true => theme.color_rise,
+                false => theme.color_fall,
+            };
+            div()
+                .rounded_xl()
+                .border_1()
+                .p_2()
+                .border_color(theme.border_primary)
+                .grid()
+                .grid_cols(6)
+                .gap_y_2()
+                .text_xs()
+                .items_center()
+                .children(vec![
+                    div()
+                        .child(div().text_color(theme.text_secondary).child("今开"))
+                        .child(div().text_color(color).child(d.open.to_string())),
+                    div()
+                        .child(div().text_color(theme.text_secondary).child("昨收"))
+                        .child(div().text_color(color).child(d.pre_close.to_string())),
+                    div()
+                        .child(div().text_color(theme.text_secondary).child("最高"))
+                        .child(div().text_color(color).child(d.high.to_string())),
+                    div()
+                        .child(div().text_color(theme.text_secondary).child("最低"))
+                        .child(div().text_color(color).child(d.low.to_string())),
+                    div()
+                        .child(div().text_color(theme.text_secondary).child("成交量"))
+                        .child(div().text_color(color).child(format!("{:.2}亿", d.volume))),
+                    div()
+                        .child(div().text_color(theme.text_secondary).child("成交额"))
+                        .child(div().text_color(color).child(format!("{:.2}亿", d.amount))),
+                ])
+                .when_some(d.turnover_rate, |v, a| {
+                    v.child(
+                        div()
+                            .child(div().text_color(theme.text_secondary).child("换手率"))
+                            .child(div().child(format!("{:.2}%", a))),
+                    )
+                })
+                .when_some(d.pe, |v, a| {
+                    v.child(
+                        div()
+                            .child(div().text_color(theme.text_secondary).child("市盈率"))
+                            .child(div().child(format!("{:.2}", a))),
+                    )
+                })
+                .when_some(d.pb, |v, a| {
+                    v.child(
+                        div()
+                            .child(div().text_color(theme.text_secondary).child("市净率"))
+                            .child(div().child(format!("{:.2}", a))),
+                    )
+                })
+                .when_some(d.total_mv, |v, a| {
+                    v.child(
+                        div()
+                            .child(div().text_color(theme.text_secondary).child("总市值"))
+                            .child(div().child(format!("{:.2}亿元", a))),
+                    )
+                })
+                .when_some(d.circ_mv, |v, a| {
+                    v.child(
+                        div()
+                            .child(div().text_color(theme.text_secondary).child("流通市值"))
+                            .child(div().child(format!("{:.2}亿元", a))),
+                    )
+                })
+        } else {
+            div()
+        }
     }
 
     fn render_timeline_chart(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -160,5 +233,6 @@ impl Render for DetailPanel {
             .gap_3()
             .p_2()
             .child(self.render_header(cx))
+            .child(self.render_quote_grid(cx))
     }
 }

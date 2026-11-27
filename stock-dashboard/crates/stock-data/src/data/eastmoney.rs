@@ -154,12 +154,11 @@ impl EastmoneyClient {
         let data = raw::take_data(&v, "ulist-index")?;
         let defaultrows: Vec<Value> = vec![];
         let rows = data["diff"].as_array().unwrap_or(&defaultrows);
-        print!("{:?}", rows);
         Ok(rows
             .iter()
             .map(|r| IndexQuote {
                 code: raw::str_field(r, "f12").to_string(),
-                market: raw::str_field(r, "f13").to_string(),
+                market: raw::int_field(r, "f13").to_string(),
                 name: raw::str_field(r, "f14").to_string(),
                 price: raw::f64_field(r, "f2"),
                 change: raw::f64_field(r, "f4"),
