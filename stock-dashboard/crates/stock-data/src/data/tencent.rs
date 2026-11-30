@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use crate::common::error::{DataError, Result};
 use crate::common::models::{IndexQuote, MarketSnapshot};
+use crate::common::types::{SearchResult, SearchResultType};
 
 /// 总览页 6 大指数的腾讯 key（顺序即展示顺序，与东财 INDEX_SECIDS 一致）
 pub const INDEX_KEYS: [&str; 6] = [
@@ -26,6 +27,8 @@ pub const INDEX_KEYS: [&str; 6] = [
     "sh000300", // 沪深300 → 1.000300
     "sh000016", // 上证50 → 1.000016
 ];
+/** Smartbox 搜索接口基础 URL */
+const SEARCH_URL: &str = "https://smartbox.gtimg.cn/s3/";
 
 const QT_URL: &str = "https://qt.gtimg.cn/q";
 /// 覆盖到 f[37]（成交额）；web 版 filterTencentRows 同款完整性门槛
@@ -48,9 +51,10 @@ impl TencentClient {
         Ok(Self { http })
     }
 
-    async fn get_text(&self, q: &str) -> Result<String> {
-        let url = format!("{QT_URL}={q}");
-        let resp = self.http.get(&url).send().await?;
+    /// GET 文本接口并按 GBK 解码。qt.gtimg 与 smartbox 均为 GBK 文本协议，
+    /// 共用一个入口；调用方传【完整 URL】（本方法不再拼前缀）。
+    async fn get_text(&self, url: &str) -> Result<String> {
+        let resp = self.http.get(url).send().await?;
         let bytes = resp.error_for_status()?.bytes().await?;
         // qt.gtimg 返回 GBK；web 版用 TextDecoder('gbk')，此处等价
         let (text, _, had_errors) = encoding_rs::GBK.decode(&bytes);
@@ -63,7 +67,9 @@ impl TencentClient {
     /// 指数快照（6 大指数一次请求）。IndexQuote.market 沿用东财 f13 语义
     /// （1=沪、0=深），app 侧 `market.code` 的 secid 拼接逻辑不受影响。
     pub async fn index_quotes(&self) -> Result<Vec<IndexQuote>> {
-        let text = self.get_text(&INDEX_KEYS.join(",")).await?;
+        let text = self
+            .get_text(&format!("{QT_URL}={}", INDEX_KEYS.join(",")))
+            .await?;
         parse_rows(&text, &INDEX_KEYS)
             .into_iter()
             .map(|(key, f)| {
@@ -101,7 +107,9 @@ impl TencentClient {
         let mut rows: Vec<(f64, f64)> = Vec::with_capacity(codes.len());
         for batch in codes.chunks(BATCH_SIZE) {
             let wanted: Vec<&str> = batch.iter().map(String::as_str).collect();
-            let text = self.get_text(&batch.join(",")).await?;
+            let text = self
+                .get_text(&format!("{QT_URL}={}", batch.join(",")))
+                .await?;
             for (_key, f) in parse_rows(&text, &wanted) {
                 // f[3] 现价：解析失败或为 0 视为停牌/退市档案行，不计入统计
                 if !matches!(
@@ -127,6 +135,20 @@ impl TencentClient {
             total_amount: rows.iter().map(|(_, a)| a).sum::<f64>() / 1e4,
         })
     }
+
+    /// 搜索关键词（代码/名称/拼音），同源 web 版 stock-sdk providers/tencent/search.ts。
+    /// 接口只认 UTF-8 百分号编码的中文（实测 GBK 编码返回 v_hint="N"），
+    /// reqwest/url 按 WHATWG 规范自动做 UTF-8 编码，直接拼原字符即可。
+    /// 响应中文名称是 \uXXXX 转义（web 版 decodeUnicode 同源），parse_smartbox_rows 内解码。
+    /// 想看原始响应：跑 tests::test_search（cargo test -p stock-data -- --ignored --nocapture）。
+    pub async fn search(&self, keyword: &str) -> Result<Vec<SearchResult>> {
+        if keyword.is_empty() {
+            return Ok(vec![]);
+        }
+        let url = format!("{SEARCH_URL}?v=2&t=all&q={keyword}");
+        let text = self.get_text(&url).await?;
+        Ok(parse_smartbox_rows(&text))
+    }
 }
 
 /// 解析响应文本：只接受请求过的 key（web 版 filterTencentRows 的 wanted 语义，
@@ -149,4 +171,154 @@ fn parse_rows<'a>(text: &'a str, wanted: &[&str]) -> Vec<(String, Vec<&'a str>)>
             Some((key.to_string(), fields))
         })
         .collect()
+}
+
+/// 解码 smartbox 名称字段的 `\uXXXX` 转义为中文。
+/// 注意：`\uXXXX` 是 Unicode 转义（每个是 UTF-16 码元），不是 UTF-8；
+/// 统一收进码元流后 String::from_utf16_lossy 一次转换，代理对自动合并，
+/// 非法序列替换为 U+FFFD（web 版 decodeUnicode 同源）。
+fn decode_unicode_escapes(s: &str) -> String {
+    let mut units: Vec<u16> = Vec::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if chars.peek() == Some(&'u') => {
+                chars.next();
+                let hex: String = chars.by_ref().take(4).collect();
+                // 位数不足/非十六进制时替换为 U+FFFD，与 lossy 语义一致
+                units.push(u16::from_str_radix(&hex, 16).unwrap_or(0xFFFD));
+            }
+            c => {
+                // char::encode_utf16 写入栈缓冲（1~2 个码元）后拷入码元流
+                let mut buf = [0u16; 2];
+                units.extend_from_slice(c.encode_utf16(&mut buf));
+            }
+        }
+    }
+    String::from_utf16_lossy(&units)
+}
+
+/// 解析 smartbox 的 v_hint 行：
+/// `v_hint="<市场>~<代码>~<名称\uXXXX>~<拼音>~<类型>^<记录2>..."`，
+/// 记录用 `^` 分隔、字段用 `~` 分隔；未命中为 `v_hint="N"`，空为 `v_hint=""`，
+/// 两者均返回空 vec（与 web 版 parseSearchResult 同源）。
+fn parse_smartbox_rows(text: &str) -> Vec<SearchResult> {
+    let Some((key, raw)) = text.trim().split_once("=\"") else {
+        return vec![];
+    };
+    if key.strip_prefix("v_") != Some("hint") {
+        return vec![];
+    }
+    // 内容不含引号，取第一个引号前的部分即可兼容结尾带不带 `;` 两种形态
+    let raw = raw.split('"').next().unwrap_or("");
+    if raw.is_empty() || raw == "N" {
+        return vec![];
+    }
+    raw.split('^')
+        .filter(|r| !r.is_empty())
+        .map(|r| {
+            let fields: Vec<&str> = r.split('~').collect();
+            // 字段: 0-市场, 1-代码, 2-名称(\uXXXX 转义), 3-拼音, 4-类型；
+            // get 缺字段时给空串，不能 panic（曾经 fields[4] 直接越界）
+            let get = |i: usize| fields.get(i).copied().unwrap_or("");
+            SearchResult {
+                code: format!("{}{}", get(0), get(1)),
+                name: decode_unicode_escapes(get(2)),
+                market: get(0).to_string(),
+                // 保留上游原始类型字符串以维持向后兼容
+                result_type: get(4).to_string(),
+                // 标准化后的资产分类，便于跨数据源统一判断
+                category: Some(normalize_search_type(get(4))),
+            }
+        })
+        .collect()
+}
+
+fn normalize_search_type(raw_type: &str) -> SearchResultType {
+    let upper = raw_type.to_uppercase();
+
+    // 顺序很关键：QDII-ETF / QDII-LOF 等以 QDII 开头的复合类型必须先归到基金
+    if upper.starts_with("QDII")
+        || upper.starts_with("ETF")
+        || upper.starts_with("LOF")
+        || upper.starts_with("KJ")
+        || upper.starts_with("JJ")
+        || upper.contains("FUND")
+    {
+        return SearchResultType::Fund;
+    }
+    if upper.starts_with("GP") || upper.contains("STOCK") {
+        return SearchResultType::Stock;
+    }
+    if upper == "ZS" || upper.contains("INDEX") {
+        return SearchResultType::Index;
+    }
+    if upper.starts_with("ZQ") || upper.contains("BOND") {
+        return SearchResultType::Bond;
+    }
+    if upper.starts_with("QH") || upper.contains("FUTURE") {
+        return SearchResultType::Futures;
+    }
+    if upper.starts_with("QZ") || upper.contains("OPTION") {
+        return SearchResultType::Option;
+    }
+
+    SearchResultType::Other
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 手动冒烟：直连腾讯 smartbox，验证 HTTP 层与 v_hint 解析（断网预期失败）。
+    /// 默认不随 cargo test 跑，避免套件依赖外网。另：cargo test 默认捕获
+    /// stdout，通过的测试不回显 println，必须加 --nocapture 才看得到：
+    /// `cargo test -p stock-data -- --ignored --nocapture`
+    #[tokio::test]
+    #[ignore = "直连外网接口，手动冒烟用"]
+    async fn test_search() {
+        let client = TencentClient::new().unwrap();
+        // 与 search() 同源 URL（get_text 已改为通用入口，传完整 URL）
+        let url = format!("{SEARCH_URL}?v=2&t=all&q=兴业");
+        let text = client.get_text(&url).await.expect("请求失败");
+        println!("===== smartbox 原始响应 =====\n{text}");
+
+        let rows = client.search("兴业").await.unwrap();
+        println!("===== search 解析后 {} 行 =====", rows.len());
+        for r in &rows {
+            println!("{} {} {:?} {:?}", r.code, r.name, r.result_type, r.category);
+        }
+        // 冒烟断言：真命中（非 none_match 空壳），且 \uXXXX 已解码为中文
+        assert!(!text.contains("none_match"), "smartbox 未命中：{text}");
+        assert!(
+            rows.iter().any(|r| r.name == "兴业银行"),
+            "应包含兴业银行，实际：{rows:?}"
+        );
+    }
+
+    /// 纯解析单测：固定响应文本，不依赖外网，默认套件直接跑。
+    #[test]
+    fn parse_smartbox_hint() {
+        let text = "v_hint=\"sh~601166~\\u5174\\u4e1a\\u94f6\\u884c~xyyh~GP-A^jj~000963~\\u5174\\u4e1a\\u591a\\u7b56\\u7565\\u6df7\\u5408~xydclhh~KJ\"";
+        let rows = parse_smartbox_rows(text);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].code, "sh601166");
+        assert_eq!(rows[0].name, "兴业银行");
+        assert_eq!(rows[0].result_type, "GP-A");
+        assert!(matches!(rows[0].category, Some(SearchResultType::Stock)));
+        // 未命中/空结果/空壳 key 都返回空 vec，且不能 panic
+        assert!(parse_smartbox_rows("v_hint=\"N\";").is_empty());
+        assert!(parse_smartbox_rows("v_hint=\"\";").is_empty());
+        assert!(parse_smartbox_rows("v_pv_none_match=\"1\";").is_empty());
+    }
+
+    /// \uXXXX 转义解码单测：BMP 字符、代理对、混合字面量、非法序列。
+    #[test]
+    fn decode_unicode_escapes_basics() {
+        assert_eq!(decode_unicode_escapes("\\u5174\\u4e1a"), "兴业");
+        // 代理对：U+20BB7（𠮷）= \uD842\uDFB7，两个码元合成一个字符
+        assert_eq!(decode_unicode_escapes("\\uD842\\uDFB7"), "𠮷");
+        assert_eq!(decode_unicode_escapes("A\\u5174B"), "A兴B");
+        // 非法十六进制不 panic，替换为 U+FFFD
+        assert_eq!(decode_unicode_escapes("\\uZZZZ"), "\u{FFFD}");
+    }
 }
