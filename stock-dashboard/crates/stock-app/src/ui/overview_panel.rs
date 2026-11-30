@@ -68,7 +68,7 @@ impl OverviewPanel {
             bridge.clone(),
             cx,
             |bridge, tx| bridge.start_polling_index_quotes(tx),
-            |s, data| {
+            |s, data, _cx| {
                 s.update_snapshots(data);
             },
         );
@@ -90,7 +90,7 @@ impl OverviewPanel {
             bridge.clone(),
             cx,
             |bridge, tx| bridge.start_polling_market_fund_flow(tx),
-            |s, data| {
+            |s, data, _cx| {
                 s.market_fund_flow = Some(data);
             },
         );
@@ -99,7 +99,7 @@ impl OverviewPanel {
             bridge.clone(),
             cx,
             |bridge, tx| bridge.start_polling_northbound_summary(tx),
-            |s, data| {
+            |s, data, _cx| {
                 // s.market_fund_flow = Some(data);
                 s.north_summary = data.first().cloned();
             },
@@ -108,7 +108,7 @@ impl OverviewPanel {
             bridge.clone(),
             cx,
             |bridge, tx| bridge.start_polling_industry_board(tx),
-            |s, data| {
+            |s, data, _cx| {
                 // println!("polling_handle4 {:?}", data);
                 s.industry_board = data;
             },
@@ -120,7 +120,7 @@ impl OverviewPanel {
             bridge.clone(),
             cx,
             |bridge, tx| bridge.start_polling_market_snapshot(tx),
-            |s, data| {
+            |s, data, _cx| {
                 s.market_snapshot = Some(data);
             },
         );

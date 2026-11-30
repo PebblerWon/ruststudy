@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use crate::bridge::{self, DataBridge};
+use crate::ui::polling_util;
 use crate::ui::theme::{AppThemePalette, theme_palette};
 use gpui_kit::base::StyledExt;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _};
@@ -192,35 +193,29 @@ impl RanklistPanel {
             TableState::new(MyTableDelegate::new(vec![]), window, cx).col_resizable(false)
         });
 
-        let (tx, rx) = async_channel::unbounded::<Vec<StockBoard>>();
-        let handel1 = bridge.start_polling_industry_board(tx);
-
-        cx.spawn(async move |this, cx| {
-            while let Ok(data) = rx.recv().await {
-                let _ = this.update(cx, |s, cx| {
-                    s.industry_table.update(cx, |table, cx| {
-                        table.delegate_mut().data = data;
-                        cx.notify();
-                    });
+        let handel1 = polling_util::spawn_polling_loop(
+            bridge.clone(),
+            cx,
+            |bridge, tx| bridge.start_polling_industry_board(tx),
+            |s, data, cx| {
+                s.industry_table.update(cx, |table, cx| {
+                    table.delegate_mut().data = data;
+                    cx.notify();
                 });
-            }
-        })
-        .detach();
+            },
+        );
 
-        let (tx2, rx2) = async_channel::unbounded::<Vec<StockBoard>>();
-        let handel2 = bridge.start_polling_concept_board(tx2);
-
-        cx.spawn(async move |this, cx| {
-            while let Ok(data) = rx2.recv().await {
-                let _ = this.update(cx, |s, cx| {
-                    s.concept_table.update(cx, |table, cx| {
-                        table.delegate_mut().data = data;
-                        cx.notify();
-                    });
+        let handel2 = polling_util::spawn_polling_loop(
+            bridge.clone(),
+            cx,
+            |bridge, tx| bridge.start_polling_concept_board(tx),
+            |s, data, cx| {
+                s.concept_table.update(cx, |table, cx| {
+                    table.delegate_mut().data = data;
+                    cx.notify();
                 });
-            }
-        })
-        .detach();
+            },
+        );
         Self {
             _bridge: bridge.clone(),
             industry_table,
@@ -235,55 +230,61 @@ impl Render for RanklistPanel {
         // grid_rows(1) 把行高钉死为容器高度（minmax(0,1fr)）：不定义行高时 grid
         // 行高由内容撑开，标题 + 全高表格会把面板顶溢出。列内改 v_flex 纵向分配，
         // 标题不收缩，表格 flex_1 吃掉剩余高度，数据再多也只在表格内部滚动。
-        div().h_full().grid().grid_cols(2).grid_rows(1).gap_3().children(vec![
-            div()
-                .h_full()
-                .v_flex()
-                .overflow_hidden()
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .text_sm()
-                        .text_color(theme.text_primary)
-                        .child("行业板块"),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .border_1()
-                        .text_xs()
-                        .on_children_prepainted(fit_name_column(self.industry_table.clone()))
-                        .child(
-                            DataTable::new(&self.industry_table)
-                                .with_size(px(48.))
-                                .header_row_height(px(30.)),
-                        ),
-                ),
-            div()
-                .h_full()
-                .v_flex()
-                .overflow_hidden()
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .text_sm()
-                        .text_color(theme.text_primary)
-                        .child("概念板块"),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .border_1()
-                        .text_xs()
-                        .on_children_prepainted(fit_name_column(self.concept_table.clone()))
-                        .child(
-                            DataTable::new(&self.concept_table)
-                                .with_size(px(48.))
-                                .header_row_height(px(30.)),
-                        ),
-                ),
-        ])
+        div()
+            .h_full()
+            .grid()
+            .grid_cols(2)
+            .grid_rows(1)
+            .gap_3()
+            .children(vec![
+                div()
+                    .h_full()
+                    .v_flex()
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .text_sm()
+                            .text_color(theme.text_primary)
+                            .child("行业板块"),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .border_1()
+                            .text_xs()
+                            .on_children_prepainted(fit_name_column(self.industry_table.clone()))
+                            .child(
+                                DataTable::new(&self.industry_table)
+                                    .with_size(px(48.))
+                                    .header_row_height(px(30.)),
+                            ),
+                    ),
+                div()
+                    .h_full()
+                    .v_flex()
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .text_sm()
+                            .text_color(theme.text_primary)
+                            .child("概念板块"),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .border_1()
+                            .text_xs()
+                            .on_children_prepainted(fit_name_column(self.concept_table.clone()))
+                            .child(
+                                DataTable::new(&self.concept_table)
+                                    .with_size(px(48.))
+                                    .header_row_height(px(30.)),
+                            ),
+                    ),
+            ])
     }
 }
