@@ -6,6 +6,7 @@ use gpui_kit::component::sidebar::{
     Sidebar, SidebarFooter, SidebarGroup, SidebarHeader, SidebarMenu, SidebarMenuItem,
     SidebarToggleButton,
 };
+use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{Icon, IconName};
 use gpui_kit::prelude::FluentBuilder as _;
 
@@ -71,6 +72,9 @@ pub struct StockAppMenuItem {
     key: String,
     /// 关联的面板，任意实现 Render 的 View Entity
     panel: AppPanel,
+    /// 菜单图标用完整 Lucide 目录（gpui_kit::assets::IconName）——
+    /// component::IconName 只是保留子集，无榜单语义图标
+    icon: LucideIcon,
 }
 pub struct StockApp {
     collapsed: bool,
@@ -94,11 +98,13 @@ impl StockApp {
                 label: "总览".into(),
                 key: "overview".into(),
                 panel: AppPanel::Overview(overview_panel),
+                icon: LucideIcon::LayoutDashboard,
             },
             StockAppMenuItem {
                 label: "榜单".into(),
                 key: "ranklist".into(),
                 panel: AppPanel::Ranklist(ranklist_panel),
+                icon: LucideIcon::TrendingUp,
             },
         ];
 
@@ -203,7 +209,7 @@ impl StockApp {
             |menu_item| {
                 let key = menu_item.key.clone();
                 SidebarMenuItem::new(&menu_item.label)
-                    .icon(IconName::LayoutDashboard)
+                    .icon(menu_item.icon.clone())
                     .active(self.active_key == key)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.active_key = key.clone();

@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use gpui_kit::{
     base::{StyledExt, h_flex},
-    component::ActiveTheme,
+    component::{ActiveTheme, chart::LineChart},
     prelude::FluentBuilder,
     *,
 };
@@ -13,7 +13,7 @@ use crate::{
     ui::{
         app::{DetailTarget, StockAppState},
         polling_util,
-        theme::theme_palette,
+        theme::{AVG_PRICE_COLOR, theme_palette},
     },
 };
 
@@ -221,10 +221,70 @@ impl DetailPanel {
                 .child("暂无分时数据")
                 .into_any_element();
         };
-        div().into_any_element()
+        // 价格线颜色随现价相对昨收（东财惯例）
+
+        let last = t.points.last().map_or(t.pre_close, |p| p.price);
+        let price_color = if last >= t.pre_close {
+            theme.color_rise
+        } else {
+            theme.color_fall
+        };
+        let (lo, hi) = y_domain(t);
+        let pc = t.pre_close;
+        let (rise, fall) = (theme.color_rise, theme.color_fall);
+
+        let avg = LineChart::new(t.points.iter().cloned())
+            .id("tl-avg")
+            .x(|p| p.time.clone())
+            .y(|p| p.avg_price)
+            .point_count(TIMELINE_SLOTS)
+            .linear()
+            .y_domain(lo, hi)
+            .y_axis(true)
+            .y_tick_format(|v| format!("{v:.2}"))
+            .stroke(AVG_PRICE_COLOR)
+            .interactive(false)
+            .x_axis(true)
+            .x_tick_count(3)
+            .grid(false);
+
+        let price = LineChart::new(t.points.iter().cloned())
+            .id("tl-price")
+            .x(|p| p.time.clone())
+            .y(|p| p.price)
+            .point_count(TIMELINE_SLOTS)
+            .linear()
+            .y_domain(lo, hi)
+            .y_axis(true)
+            .y_tick_format(|v| format!("{v:.2}"))
+            .stroke(price_color)
+            .reference_line(pc)
+            .x_tick_count(3)
+            .grid(false)
+            .name("价格")
+            .tooltip_value(|_, v| format!("{v:.2}").into())
+            .tooltip_value_color(move |_, v| if v >= pc { rise } else { fall });
+        div()
+            .flex_1()
+            .min_h(px(320.0))
+            .relative()
+            .child(div().absolute().inset_0().child(avg))
+            .child(div().absolute().inset_0().child(price))
+            .into_any_element()
     }
 }
-
+/// y 域对称于昨收（东财分时惯例）：上下振幅取两侧较大者，再留 5% 余量。
+/// 最小振幅兜底 0.05% 防止横盘日 lo==hi（y_domain 相等时 LineChart 整图不画）
+fn y_domain(t: &TimeLine) -> (f64, f64) {
+    let pc = t.pre_close;
+    let (mut lo, mut hi) = (pc, pc);
+    for p in &t.points {
+        lo = lo.min(p.price).min(p.avg_price);
+        hi = hi.max(p.price).max(p.avg_price);
+    }
+    let spread = (hi - pc).max(pc - lo).max(pc * 0.0005) * 1.05;
+    (pc - spread, pc + spread)
+}
 impl Render for DetailPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
@@ -234,5 +294,6 @@ impl Render for DetailPanel {
             .p_2()
             .child(self.render_header(cx))
             .child(self.render_quote_grid(cx))
+            .child(self.render_timeline_chart(cx))
     }
 }

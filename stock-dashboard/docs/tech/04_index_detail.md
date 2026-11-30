@@ -4,6 +4,7 @@
 > **通用化修订（2026-11-20）**：详情页参数为完整 **secid**（"1.000001"/"0.600519"），指数与个股共用同一页面骨架、模型与数据链路；差异只在入口侧 secid 来源（指数查表 / 个股规则函数）与个股扩展字段渲染。本期 MVP 只落地指数入口，个股接入路径见 §4.10（通道已留，接入约半天）。文件名沿用 `04_index_detail.md`，避免引用链接失效。
 > 前置阅读：[01_data_layer.md §1.4.3 / §1.5.4](01_data_layer.md)（INDEX_SECIDS 与 trends2 实测契约）、[03_integration.md §3.3](03_integration.md)（DataBridge 桥接模式）。
 > 本文涉及的 gpui-kit 0.8.0 chart API 均已对照 cargo registry 的 gpui-component 0.8.0 源码核对（§4.6），实现时如遇 API 不符以实际版本为准并回写本文。
+> **叠层对齐契约修订（2026-11-30）**：双 Chart 叠层的对齐契约由"同 y_domain + 同 y_axis + 同 y_tick_format"扩展为**轴配置全同构**（补 x_axis + x_tick_count）——`x_axis(false)` 层绘图区比开轴层高 18px（AXIS_GAP），同 y_domain 下 y 映射错位；均价层改为 `x_axis(true) + x_tick_count(3)`，详见 §4.8 坑 3；price 层补 `.grid(false)`——grid 默认开画 chart_grid 虚线横线，50% 刻度恰与昨收线重叠（视觉上一深一中两条假象）。
 
 ## 4.0 功能概述与范围
 
@@ -752,9 +753,13 @@ fn render_timeline_chart(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let pc = t.pre_close;
     let (rise, fall) = (theme.color_rise, theme.color_fall);
 
-    // 均价层：无轴/无网格/无交互（不抢 hover），纯线。
-    // ⚠️ 与价格层必须同 y_domain、同 y_axis + 同 y_tick_format——
-    // 两层各自测量的刻度 gutter 等宽，绘图区左缘对齐，两条线的 x 才对得上
+    // 均价层：无网格/无交互（不抢 hover），纯线；x 轴开着但不抢交互。
+    // ⚠️ 对齐契约 = 与价格层"轴配置全同构"：同 x_axis + 同 x_tick_count + 同 y_domain
+    // + 同 y_axis + 同 y_tick_format（grid 不影响 scale，可不同构）。两条错位途径：
+    // x 侧——两层各自测量的刻度 gutter 等宽，绘图区左缘才对齐；y 侧——x_axis(false)
+    // 省掉 18px x 轴 gutter（AXIS_GAP）会让绘图区比价格层高 18px → 同 y_domain 下
+    // y 映射错位（底部差 18px、中部 9px、顶部重合）。轴线/标签两层重合绘制视觉无差，
+    // 放心同构（§4.8 坑 3）
     let avg = LineChart::new(t.points.iter().cloned())
         .id("tl-avg")
         .x(|p| p.time.clone())          // X = "HH:MM"，ScalePoint 按槽位布局
@@ -766,8 +771,10 @@ fn render_timeline_chart(&self, cx: &mut Context<Self>) -> impl IntoElement {
         .y_tick_format(|v| format!("{v:.2}")) // 与价格层同刻度文案 = 同 gutter 宽度
         .stroke(AVG_PRICE_COLOR)
         .interactive(false)
-        .x_axis(false)
-        .grid(false);
+        .x_axis(true)                   // 与价格层同构：轴线/标签两层重合绘制，视觉无差；
+        .x_tick_count(3)                // 必须同构——不设时按 tick_margin(=1) 每槽一标签，
+                                        // 会从上层 3 档标签的空隙里漏出来
+        .grid(false);                   // 网格不影响 scale，两层可不同构
 
     let price = LineChart::new(t.points.iter().cloned())
         .id("tl-price")
@@ -782,6 +789,9 @@ fn render_timeline_chart(&self, cx: &mut Context<Self>) -> impl IntoElement {
         .reference_line(pc)             // 昨收虚线（组件内置样式，域外自动不画）
         .x_tick_count(3)                // 标签铺满 242 槽位取 3 档：09:30 / 11:30|13:00 / 15:00；
                                         // 未到的槽位标签不画（组件 point_count 语义）
+        .grid(false)                    // 默认 grid(true) 画 4 条 chart_grid 虚线横线（底/25%/50%/75%，
+                                        // 50% 恰与昨收线重叠成“一深一中”假象）；分时惯例无网格，
+                                        // 两层同关，整图只留昨收虚线
         .name("价格")
         .tooltip_value(|_, v| format!("{v:.2}"))
         .tooltip_value_color(move |_, v| if v >= pc { rise } else { fall });
@@ -837,18 +847,20 @@ OverviewPanel（总览）                StockAppState（共享 Entity）
 
 ## 4.6 gpui-kit 0.8.0 分时图 API 核对表（2026-11-19 对照 registry 源码）
 
-| API                                                       | 行为（gpui-component 0.8.0 `src/chart/line_chart.rs`）                                                                                           |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `.point_count(n)`                                         | x 轴按 n 个等距槽位布局，数据从首槽**连续**填充，未到的槽位留空——源码文档原话即 _"as an intraday chart does before the close"_，为本功能量身定做 |
-| `.reference_line(v)`                                      | 在 y=v 画横跨绘图区的虚线——原话即 _"such as a previous close"_                                                                                   |
-| `.y_domain(min, max)`                                     | 钉死 y 轴（默认自动缩放会把分时压扁）；min==max 时整图不画                                                                                       |
-| `.y_axis(true)` + `.y_tick_format(f)`                     | 左侧 gutter 显示刻度（默认 5 档，`AxisLabelPlacement::Outside` 自动测宽）                                                                        |
-| `.x_tick_count(n)`                                        | 标签均匀铺满**全部槽位**；落在数据之外（未交易时段）的槽不画                                                                                     |
-| `.linear()`                                               | 折线（默认 curve 之外另有 natural/step_after）                                                                                                   |
-| `.interactive(false)`                                     | 去掉 hitbox：不响应 hover、不出 tooltip——叠层底层专用                                                                                            |
-| `.name()` / `.tooltip_value()` / `.tooltip_value_color()` | hover 十字线 tooltip 的行名/文案/着色                                                                                                            |
-| `.id(...)`                                                | 默认取构造点 caller_id，显式命名防两图撞 id（同层兄弟节点）                                                                                      |
-| `.appear_key(k)`                                          | **不要用**：轮询每次更新数据都会重放入场动画，图会每 5s 闪一次；不设 key 时数据自动原地重绘                                                      |
+| API                                                       | 行为（gpui-component 0.8.0 `src/chart/line_chart.rs`）                                                                                                                    |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.point_count(n)`                                         | x 轴按 n 个等距槽位布局，数据从首槽**连续**填充，未到的槽位留空——源码文档原话即 _"as an intraday chart does before the close"_，为本功能量身定做                          |
+| `.reference_line(v)`                                      | 在 y=v 画横跨绘图区的虚线——原话即 _"such as a previous close"_                                                                                                            |
+| `.y_domain(min, max)`                                     | 钉死 y 轴（默认自动缩放会把分时压扁）；min==max 时整图不画                                                                                                                |
+| `.y_axis(true)` + `.y_tick_format(f)`                     | 左侧 gutter 显示刻度（默认 5 档，`AxisLabelPlacement::Outside` 自动测宽）                                                                                                 |
+| `.x_tick_count(n)`                                        | 标签均匀铺满**全部槽位**；落在数据之外（未交易时段）的槽不画                                                                                                              |
+| `.x_axis(bool)`                                           | x 轴线+标签；**还决定 y scale 高度**：开轴扣 18px gutter（AXIS_GAP），关轴绘图区占满——叠层两层不同构则同 y_domain 下 y 映射错位（坑 3）                                   |
+| `.grid(bool)`                                             | 默认 true：按 y 刻度画 chart_grid 虚线横线（顶边除外，4/2 dash）。叠层两层同关——漏关一侧会多出与昨收线重叠的浅灰虚线；reference_line 色故意比 grid 深（muted_foreground） |
+| `.linear()`                                               | 折线（默认 curve 之外另有 natural/step_after）                                                                                                                            |
+| `.interactive(false)`                                     | 去掉 hitbox：不响应 hover、不出 tooltip——叠层底层专用                                                                                                                     |
+| `.name()` / `.tooltip_value()` / `.tooltip_value_color()` | hover 十字线 tooltip 的行名/文案/着色                                                                                                                                     |
+| `.id(...)`                                                | 默认取构造点 caller_id，显式命名防两图撞 id（同层兄弟节点）                                                                                                               |
+| `.appear_key(k)`                                          | **不要用**：轮询每次更新数据都会重放入场动画，图会每 5s 闪一次；不设 key 时数据自动原地重绘                                                                               |
 
 导入路径：`use gpui_kit::component::chart::LineChart;`（gpui-kit 0.8.0 将 gpui-component 转发为 `gpui_kit::component`）。`X` 泛型约束 `PartialEq + Into<SharedString>`，`String` 满足；`Y` 需实现 `PlotValue`，`f64` 满足。
 
@@ -930,7 +942,7 @@ async fn smoke_quote_detail_and_timeline() {
 
 - [ ] 盘中：总览点击上证指数卡片 → 详情页 1s 内出现行情头与分时图（数据与东财网页对账：价格/涨跌幅/成交额）
 - [ ] 分时图 5s 推进：右端加点，图形不拉伸（固定 242 槽位生效，图形比例恒定）
-- [ ] 均价线与价格线 x 对齐（同一时刻竖直对应，无整体错位）
+- [ ] 均价线与价格线 x/y 双向对齐（任一时刻竖直对应，图顶/图底两端均无错位——y 错位源于两层 x_axis 不同构，坑 3）
 - [ ] 昨收虚线位置与东财网页一致；y 域上下对称于昨收
 - [ ] hover 图表出十字线 + tooltip，tooltip 值红绿着色
 - [ ] "← 返回" → 回总览；**返回后观察日志/RUST_LOG=info 确认 quote_detail 与 trends2 请求停止**（轮询已 stop）
@@ -946,7 +958,7 @@ async fn smoke_quote_detail_and_timeline() {
 
 1. **指数 secid 严禁走 `secid()`，个股入口不受此限**：个股规则会把 000001 映射成平安银行 `0.000001`。指数入口 secid 主来源是数据源 f13.f12 拼接（2026-11-24 实测 ulist f13 有效，§4.4.2 ②），`index_secid()` 查表保留作静态真值兜底；个股入口走 `secid()` 规则函数是安全的（缺陷只在指数代码撞车），f13+f12 可拼时优先拼接（§4.2.1 / §4.10.1）。全链路禁止任何环节从 code 反推市场。⚠️ 错误前缀的 secid 会被接口**静默丢弃**不报错（实测把 1.600519 传成 0.600519 则无该行返回）——拼接出 bug 的症状是"空数据"而非报错，排查先查入口拼接。
 2. **PollingHandle drop 不停任务**：详情页关闭/替换前必须显式 `stop_polling()`（§4.1.4 close_detail）。漏掉的后果：返回总览后每 5s 仍打 quote_detail + trends2；把 6 张卡各点一遍 = 12 个僵尸轮询任务，限速桶被拖慢，总览刷新跟着变卡。
-3. **双图表叠层必须同 y_domain + 同 y_axis + 同 y_tick_format**：两层各自测量刻度 gutter，文案不同 → gutter 宽度不同 → 绘图区左缘错位 → 两条线 x 对不上。这是叠层方案唯一的对齐契约。
+3. **双图表叠层必须"轴配置全同构"：同 x_axis + 同 x_tick_count + 同 y_domain + 同 y_axis + 同 y_tick_format**（`grid` 不影响 scale，可不同构）。两条错位途径：① x 侧——两层各自测量刻度 gutter，文案不同 → gutter 宽度不同 → 绘图区左缘错开 → 两条线 x 对不上；② y 侧——`x_axis(false)` 层不扣 x 轴 gutter（AXIS_GAP=18px），绘图区比开轴层高 18px，同 y_domain 下 y 映射不同 → 均价线底部错 18px、中部错 9px、顶部重合（gpui-component 0.8.0 line_chart.rs `scales()` 源码行为，2026-11-30 核对）。均价层 `x_axis(true)` + `x_tick_count(3)` 与价格层同构，轴线/标签重合绘制无视觉差。这是叠层方案的完整对齐契约。
 4. **y_domain 相等时 LineChart 整图不画**：横盘日/异常数据（pre_close=0）必须走 `y_domain()` 的最小振幅兜底 + 空态占位，否则详情页白屏一块。
 5. **`point_count` 要求数据从首槽连续**：trends2 ndays=1 天然连续可直接用；将来做 5 日分时（ndays>1）跨日不连续，不能直接套 point_count，需另做槽位映射（已列入不做范围）。
 6. **不要设 `appear_key`**：轮询每 5s 更新数据会重放入场动画；不设 key 时数据原地重绘。

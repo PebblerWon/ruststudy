@@ -160,7 +160,7 @@ impl OverviewPanel {
     }
 
     fn update_snapshots(&mut self, new_snapshots: Vec<IndexQuote>) {
-        println!("receive index_quotes: {:?}", new_snapshots);
+        // println!("receive index_quotes: {:?}", new_snapshots);
         let new_snapshots: Vec<IndexSnapshot> = new_snapshots
             .into_iter()
             .map(|quote| IndexSnapshot {

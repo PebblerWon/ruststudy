@@ -14,7 +14,9 @@ fn main() -> Result<(), Error> {
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .init();
     let bridge = Arc::new(DataBridge::new()?);
-    application().with_assets(assets::Assets).run(move |cx| {
+    // AllAssets：全量嵌入 1830 个 Lucide 图标（Assets 默认 bundle 只嵌 default-icons.txt
+    // 清单，完整目录的 TrendingUp 等图标不在其中，加载会静默失败）
+    application().with_assets(assets::AllAssets).run(move |cx| {
         init(cx);
         open_window(
             WindowOptions {
