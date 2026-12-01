@@ -1,12 +1,11 @@
 use std::sync::Arc;
 
-use gpui_kit::base::{h_flex, v_flex};
+use gpui_kit::assets::IconName as LucideIcon;
+use gpui_kit::base::{Button, h_flex, v_flex};
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::sidebar::{
     Sidebar, SidebarFooter, SidebarGroup, SidebarHeader, SidebarMenu, SidebarMenuItem,
-    SidebarToggleButton,
 };
-use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::{Icon, IconName};
 use gpui_kit::prelude::FluentBuilder as _;
 
@@ -179,16 +178,10 @@ impl StockApp {
             .min_w_0()
             .gap_4()
             .p_4()
-            .child(
-                h_flex().items_center().gap_3().child(
-                    SidebarToggleButton::new()
-                        .collapsed(icon_collapsed)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.collapsed = !this.collapsed;
-                            cx.notify();
-                        })),
-                ),
-            )
+            .child(h_flex().items_center().gap_3().child(
+                // todo search list,
+                "",
+            ))
             .child(
                 div()
                     .flex_1()
@@ -218,6 +211,16 @@ impl StockApp {
             },
         )))
     }
+
+    fn handle_toggle_collapsed(
+        &mut self,
+        event: &ClickEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.collapsed = !self.collapsed;
+        cx.notify();
+    }
 }
 impl Render for StockApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -231,26 +234,53 @@ impl Render for StockApp {
                     .collapsed(icon_collapsed)
                     .w(px(240.))
                     .header(
+                        // 折叠态真实宽度算式（sidebar/mod.rs:433-444）：侧栏 48px
+                        // - 外层包装 px_2*2(16px) - SidebarHeader 默认 p_2*2(16px) = 16px，
+                        // size_8 溢出被 Sidebar overflow_hidden 裁碎——原先“点 icon 周围
+                        // 不响应”的根源。折叠态 p_0 去掉内层 padding，32px 让给按钮占满
                         SidebarHeader::new()
+                            .when(icon_collapsed, |this| this.p_0())
                             .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .size_8()
+                                // base::Button 是无样式原语，视觉与点击热区统一收进 Button。
+                                // hover 互斥双分支：div.rs 的 hover() 带
+                                // debug_assert(hover_style 只许 set 一次)，链两次会 panic
+                                Button::new("collapse")
                                     .flex_shrink_0()
+                                    .size_8()
                                     .rounded(cx.theme().radius)
-                                    .bg(cx.theme().sidebar_primary)
-                                    .text_color(cx.theme().sidebar_primary_foreground)
+                                    .child(Icon::new(IconName::GalleryVerticalEnd))
+                                    .on_click(cx.listener(Self::handle_toggle_collapsed))
                                     .when(icon_collapsed, |this| {
-                                        this.size_4()
-                                            .bg(cx.theme().transparent)
-                                            .text_color(cx.theme().foreground)
+                                        this.text_color(cx.theme().foreground)
+                                            .hover(|s| s.bg(cx.theme().tokens.sidebar_accent))
                                     })
-                                    .child(Icon::new(IconName::GalleryVerticalEnd)),
+                                    .when(!icon_collapsed, |this| {
+                                        this.bg(cx.theme().sidebar_primary)
+                                            .text_color(cx.theme().sidebar_primary_foreground)
+                                            .hover(|s| {
+                                                s.bg(cx.theme().sidebar_primary.opacity(0.85))
+                                            })
+                                    }),
                             )
                             .when(!icon_collapsed, |this| {
-                                this.child(v_flex().flex_1().overflow_hidden().child("Rust Stock"))
+                                this.child(
+                                    h_flex()
+                                        .flex_1()
+                                        .justify_between()
+                                        .overflow_hidden()
+                                        .child("Rust Stock")
+                                        .child(
+                                            // SidebarToggleButton 去不掉默认 hover：它没实现 Styled，
+                                            // 且内部 .hover() 注册在用户样式 refine 之后，静态样式永远盖不过。
+                                            // header 本身已有整块 hover 高亮，换成无样式的 base::Button
+                                            // 消除双层变色；不加 .hover() 即无 hover 效果
+                                            Button::new("collapse-toggle")
+                                                .size_6()
+                                                .rounded_sm()
+                                                .child(Icon::new(IconName::PanelLeftClose))
+                                                .on_click(cx.listener(Self::handle_toggle_collapsed)),
+                                        ),
+                                )
                             }),
                     )
                     .child(self.render_sidebar(window, cx))
@@ -259,12 +289,11 @@ impl Render for StockApp {
                             div()
                                 .flex()
                                 .items_center()
-                                .p_2()
                                 .gap_x_2()
                                 .rounded(cx.theme().radius)
                                 .text_sm()
                                 .child(Icon::new(IconName::Settings))
-                                .child("设置"),
+                                .when(!icon_collapsed, |this| this.child("设置")),
                         ),
                     ),
             )
