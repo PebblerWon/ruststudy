@@ -3,20 +3,18 @@ use std::time::Duration;
 
 use gpui_kit::ParentElement as _;
 use gpui_kit::assets::IconName as LucideIcon;
+use gpui_kit::base::h_flex;
 use gpui_kit::base::input::{InputBaseState, InputEvent, InputMode};
-use gpui_kit::base::{PopoverState, Selectable, h_flex};
 use gpui_kit::component::label::Label;
 
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::popover::Popover;
 
 use gpui_kit::*;
-use stock_data::common::types::SearchResult;
+use stock_data::common::types::{SearchResult, SearchResultType};
 
-use crate::bridge::{self, DataBridge};
-use gpui_kit::component::list::{
-    List, ListDelegate, ListEvent, ListItem, ListSeparatorItem, ListState,
-};
+use crate::bridge::DataBridge;
+use gpui_kit::component::list::{List, ListDelegate, ListEvent, ListItem, ListState};
 use gpui_kit::component::{ActiveTheme, IndexPath};
 
 pub struct SearchListDelegate {
@@ -40,10 +38,15 @@ impl ListDelegate for SearchListDelegate {
         self.items.get(ix.row).map(|item| {
             ListItem::new(ix)
                 .selected(Some(ix) == self.selected_index)
+                .text_xs()
                 .child(
-                    h_flex().gap_2().child(Label::new(item.name.clone())).child(
-                        Label::new(item.code.clone()).text_color(cx.theme().muted_foreground),
-                    ),
+                    h_flex()
+                        .justify_between()
+                        .gap_2()
+                        .child(Label::new(item.name.clone()))
+                        .child(
+                            Label::new(item.code.clone()).text_color(cx.theme().muted_foreground),
+                        ),
                 )
         })
     }
@@ -190,7 +193,15 @@ impl SearchList {
                     return;
                 }
                 search_list.list.update(cx, |a, cx| {
-                    a.delegate_mut().items = result.unwrap_or_default();
+                    a.delegate_mut().items = result
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter(|s| {
+                            s.category.as_ref().is_some_and(|c| {
+                                *c == SearchResultType::Stock || *c == SearchResultType::Index
+                            })
+                        })
+                        .collect();
                     cx.notify();
                 });
             });

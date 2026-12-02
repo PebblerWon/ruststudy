@@ -10,9 +10,6 @@ use gpui_kit::component::sidebar::{
 use gpui_kit::component::{Icon, IconName};
 use gpui_kit::prelude::FluentBuilder as _;
 
-use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::popover::Popover;
-
 use gpui_kit::*;
 use stock_data::common::types::{SearchResult, SearchResultType};
 

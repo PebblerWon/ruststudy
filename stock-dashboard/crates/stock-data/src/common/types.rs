@@ -3,7 +3,7 @@
  * - 由 `SearchResult.type` 原始字符串归一化得到
  * - 用于跨数据源做统一的资产类型判断
  */
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum SearchResultType {
     Stock,
     Index,

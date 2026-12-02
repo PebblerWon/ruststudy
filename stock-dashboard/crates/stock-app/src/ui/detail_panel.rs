@@ -1,3 +1,4 @@
+use gpui_kit::{assets::IconName as LucideIcon, base::v_flex};
 use std::sync::Arc;
 
 use gpui_kit::{
@@ -106,24 +107,36 @@ impl DetailPanel {
                     .py_1()
                     .rounded_sm()
                     .hover(|s| s.cursor_pointer().bg(theme.border_primary))
-                    .child("← 返回")
+                    .child(LucideIcon::ArrowLeft)
                     .on_click(cx.listener(|this, _, _, cx| this.go_back(cx))),
             )
-            .child(div().text_lg().font_bold().child(name))
-            .child(div().text_sm().text_color(theme.text_tertiary).child(code))
             .child(
-                div()
-                    .text_2xl()
-                    .text_color(color)
-                    .child(d.map_or("--".into(), |x| format!("{:.2}", x.price))),
-            )
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(color)
-                    .child(d.map_or("--".into(), |x| {
-                        format!("{:+.2}   {:+.2}%", x.change, x.change_pct)
-                    })),
+                v_flex()
+                    .child(h_flex().gap_3().items_center().children(vec![
+                        div().text_lg().font_bold().child(name),
+                        div().text_sm().text_color(theme.text_tertiary).child(code),
+                    ]))
+                    .child(h_flex().items_end().gap_1().children(vec![
+                            div()
+                                .text_2xl()
+                                .text_color(color)
+                                .child(d.map_or("--".into(), |x| format!("{:.2}", x.price))),
+                            // 大小字号底部对齐：gpui/taffy 的文本叶子不提供真实
+                            // 文字基线（leaf 布局 first_baselines 恒 NONE，引擎
+                            // 以盒底合成），items_baseline 退化为 items_end；
+                            // HighlightStyle 无 font_size，富文本同线混排行不通。
+                            // 盒底对齐后两档字号的 descent 差只能手动补偿：
+                            // relative+top 下沉小字。3px 为目测初值，换字体/字号
+                            // 需微调；若方向反了改负值或挪到大字上。
+                            div()
+                                .text_sm()
+                                .text_color(color)
+                                .relative()
+                                .top(px(-3.))
+                                .child(d.map_or("--".into(), |x| {
+                                    format!("{:+.2}   {:+.2}%", x.change, x.change_pct)
+                                }))
+                        ])),
             )
     }
 

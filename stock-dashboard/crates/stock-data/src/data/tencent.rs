@@ -147,7 +147,7 @@ impl TencentClient {
         }
         let url = format!("{SEARCH_URL}?v=2&t=all&q={keyword}");
         let text = self.get_text(&url).await?;
-        Ok(parse_smartbox_rows(&text))
+        Ok(filter_domestic(parse_smartbox_rows(&text)))
     }
 }
 
@@ -234,6 +234,19 @@ fn parse_smartbox_rows(text: &str) -> Vec<SearchResult> {
         .collect()
 }
 
+/// 搜索结果市场白名单：只留 A 股 sh/sz/bj。
+/// smartbox 的 t=all 会混入美股 us、港股 hk、场内基金 jj、期货外汇等杂项
+/// 前缀；app 侧 DetailTarget::from_search 只认 sh/sz/bj 且只认 Stock/Index，
+/// 其余全是点不动的死结果，在数据层源头拦掉（白名单而非黑名单——
+/// 拉黑 us|hk 永远拦不全，未知前缀只多不少）。
+/// 港股暂拦：from_search 对 hk 恒 None；将来做港股详情页后把
+/// "hk" 加回此白名单即可。
+fn filter_domestic(rows: Vec<SearchResult>) -> Vec<SearchResult> {
+    rows.into_iter()
+        .filter(|r| matches!(r.market.as_str(), "sh" | "sz" | "bj"))
+        .collect()
+}
+
 fn normalize_search_type(raw_type: &str) -> SearchResultType {
     let upper = raw_type.to_uppercase();
 
@@ -309,6 +322,22 @@ mod tests {
         assert!(parse_smartbox_rows("v_hint=\"N\";").is_empty());
         assert!(parse_smartbox_rows("v_hint=\"\";").is_empty());
         assert!(parse_smartbox_rows("v_pv_none_match=\"1\";").is_empty());
+    }
+
+    /// 市场白名单：A股三市保留，境外/基金/未知前缀拦掉。
+    #[test]
+    fn filter_domestic_markets() {
+        let mk = |market: &str| SearchResult {
+            code: format!("{market}000001"),
+            name: "x".into(),
+            market: market.into(),
+            result_type: "GP-A".into(),
+            category: Some(SearchResultType::Stock),
+        };
+        let rows = vec![mk("sh"), mk("us"), mk("sz"), mk("hk"), mk("bj"), mk("jj")];
+        let kept = filter_domestic(rows);
+        let markets: Vec<&str> = kept.iter().map(|r| r.market.as_str()).collect();
+        assert_eq!(markets, vec!["sh", "sz", "bj"]);
     }
 
     /// \uXXXX 转义解码单测：BMP 字符、代理对、混合字面量、非法序列。
