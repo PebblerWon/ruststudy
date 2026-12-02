@@ -14,6 +14,7 @@ use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::popover::Popover;
 
 use gpui_kit::*;
+use stock_data::common::types::{SearchResult, SearchResultType};
 
 use crate::bridge::DataBridge;
 use crate::ui::detail_panel::DetailPanel;
@@ -50,6 +51,29 @@ impl DetailTarget {
     pub fn name(&self) -> &str {
         match self {
             Self::Index { name, .. } | Self::Stock { name, .. } => name,
+        }
+    }
+
+    pub fn from_search(r: &SearchResult) -> Option<Self> {
+        let market_no = match r.market.as_str() {
+            "sh" => "1",
+            "sz" | "bj" => "0",
+            _ => return None,
+        };
+        let code = r.code.strip_prefix(r.market.as_str())?;
+        let secid = format!("{market_no}.{code}");
+        match r.category {
+            Some(SearchResultType::Stock) => Some(Self::Stock {
+                secid,
+                code: code.to_string(),
+                name: r.name.clone(),
+            }),
+            Some(SearchResultType::Index) => Some(Self::Index {
+                secid,
+                code: code.to_string(),
+                name: r.name.clone(),
+            }),
+            _ => None,
         }
     }
 }
@@ -115,7 +139,24 @@ impl StockApp {
 
         cx.observe(&app_state, Self::handle_detail_change).detach();
 
-        let search_list = cx.new(|cx| SearchList::new(bridge.clone(), window, cx));
+        let search_list = cx.new(|cx| {
+            SearchList::new(
+                bridge.clone(),
+                {
+                    let app = app_state.clone();
+                    move |result, _, cx| {
+                        if let Some(t) = DetailTarget::from_search(result) {
+                            app.update(cx, |s, cx| {
+                                s.active_detail = Some(t);
+                                cx.notify();
+                            });
+                        }
+                    }
+                },
+                window,
+                cx,
+            )
+        });
         Self {
             collapsed: false,
             active_key: menus[0].key.clone(),
@@ -231,6 +272,8 @@ impl StockApp {
         self.collapsed = !self.collapsed;
         cx.notify();
     }
+
+    // fn handle_search_
 }
 impl Render for StockApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
