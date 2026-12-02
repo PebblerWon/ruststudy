@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use gpui_kit::ParentElement as _;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::base::{Button, h_flex, v_flex};
 use gpui_kit::component::ActiveTheme;
@@ -9,12 +10,16 @@ use gpui_kit::component::sidebar::{
 use gpui_kit::component::{Icon, IconName};
 use gpui_kit::prelude::FluentBuilder as _;
 
+use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::popover::Popover;
+
 use gpui_kit::*;
 
 use crate::bridge::DataBridge;
 use crate::ui::detail_panel::DetailPanel;
 use crate::ui::overview_panel::OverviewPanel;
 use crate::ui::ranklist_panel::RanklistPanel;
+use crate::ui::search_list::SearchList;
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum DetailTarget {
@@ -85,13 +90,14 @@ pub struct StockApp {
     _bridge: Arc<DataBridge>,
     app_state: Entity<StockAppState>,
     detail: Option<Entity<DetailPanel>>,
+    search_list: Entity<SearchList>,
 }
 
 impl StockApp {
-    pub fn new(_window: &mut Window, cx: &mut Context<Self>, bridge: Arc<DataBridge>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>, bridge: Arc<DataBridge>) -> Self {
         let app_state = cx.new(|cx| StockAppState::new());
         let overview_panel = cx.new(|cx| OverviewPanel::new(bridge.clone(), cx, app_state.clone()));
-        let ranklist_panel = cx.new(|cx| RanklistPanel::new(bridge.clone(), _window, cx));
+        let ranklist_panel = cx.new(|cx| RanklistPanel::new(bridge.clone(), window, cx));
         let menus = vec![
             StockAppMenuItem {
                 label: "总览".into(),
@@ -109,6 +115,7 @@ impl StockApp {
 
         cx.observe(&app_state, Self::handle_detail_change).detach();
 
+        let search_list = cx.new(|cx| SearchList::new(bridge.clone(), window, cx));
         Self {
             collapsed: false,
             active_key: menus[0].key.clone(),
@@ -116,6 +123,7 @@ impl StockApp {
             _bridge: bridge.clone(),
             app_state,
             detail: None,
+            search_list,
         }
     }
 
@@ -149,8 +157,8 @@ impl StockApp {
     }
 
     fn render_main_content(
-        &self,
-        _window: &mut Window,
+        &mut self,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let icon_collapsed = self.collapsed;
@@ -178,10 +186,12 @@ impl StockApp {
             .min_w_0()
             .gap_4()
             .p_4()
-            .child(h_flex().items_center().gap_3().child(
-                // todo search list,
-                "",
-            ))
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_3()
+                    .child(self.search_list.clone()),
+            )
             .child(
                 div()
                     .flex_1()
@@ -278,7 +288,9 @@ impl Render for StockApp {
                                                 .size_6()
                                                 .rounded_sm()
                                                 .child(Icon::new(IconName::PanelLeftClose))
-                                                .on_click(cx.listener(Self::handle_toggle_collapsed)),
+                                                .on_click(
+                                                    cx.listener(Self::handle_toggle_collapsed),
+                                                ),
                                         ),
                                 )
                             }),

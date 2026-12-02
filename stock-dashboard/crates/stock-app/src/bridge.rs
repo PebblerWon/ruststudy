@@ -1,5 +1,8 @@
 use std::sync::Arc;
-use stock_data::{DataError, DetailQuote, EastmoneyClient, PollingHandle, TimeLine, spawn_polling, TencentClient};
+use stock_data::{
+    DataError, DetailQuote, EastmoneyClient, PollingHandle, TencentClient, TimeLine,
+    common::types::SearchResult, spawn_polling,
+};
 
 use crate::ui::overview_panel::NorthDeal;
 pub struct DataBridge {
@@ -19,7 +22,11 @@ impl DataBridge {
         let client = Arc::new(EastmoneyClient::new()?);
         let tencent = Arc::new(TencentClient::new()?);
 
-        Ok(Self { rt, client, tencent })
+        Ok(Self {
+            rt,
+            client,
+            tencent,
+        })
     }
 
     /// 一次性请求：在 gpui 后台线程阻塞驱动 tokio future。
@@ -224,5 +231,10 @@ impl DataBridge {
                 },
             )
         })
+    }
+
+    pub fn search_stocks(&self, keyword: &str) -> Result<Vec<SearchResult>, DataError> {
+        self.rt
+            .block_on(async { self.tencent.search(keyword).await })
     }
 }
