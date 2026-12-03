@@ -1,9 +1,11 @@
+use serde::{Deserialize, Serialize};
+
 /**
  * 标准化的搜索结果资产分类
  * - 由 `SearchResult.type` 原始字符串归一化得到
  * - 用于跨数据源做统一的资产类型判断
  */
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum SearchResultType {
     Stock,
     Index,
@@ -22,7 +24,7 @@ pub enum SearchResultType {
  * 以保持向后兼容；如需基于统一分类做判断，请使用 `category`。
  */
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SearchResult {
     /** 股票代码（完整，如 `sh600519`） */
     pub code: String,

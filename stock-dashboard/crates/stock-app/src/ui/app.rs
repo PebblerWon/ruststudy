@@ -18,6 +18,7 @@ use crate::ui::detail_panel::DetailPanel;
 use crate::ui::overview_panel::OverviewPanel;
 use crate::ui::ranklist_panel::RanklistPanel;
 use crate::ui::search_list::SearchList;
+use crate::utils::local_store::LocalStore;
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum DetailTarget {
@@ -115,7 +116,12 @@ pub struct StockApp {
 }
 
 impl StockApp {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>, bridge: Arc<DataBridge>) -> Self {
+    pub fn new(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        bridge: Arc<DataBridge>,
+        local_store: Arc<LocalStore>,
+    ) -> Self {
         let app_state = cx.new(|cx| StockAppState::new());
         let overview_panel = cx.new(|cx| OverviewPanel::new(bridge.clone(), cx, app_state.clone()));
         let ranklist_panel = cx.new(|cx| RanklistPanel::new(bridge.clone(), window, cx));
@@ -150,10 +156,12 @@ impl StockApp {
                         }
                     }
                 },
+                local_store.clone(),
                 window,
                 cx,
             )
         });
+
         Self {
             collapsed: false,
             active_key: menus[0].key.clone(),
