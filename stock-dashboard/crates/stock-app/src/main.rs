@@ -3,6 +3,7 @@ use std::sync::Arc;
 use anyhow::{Error, Ok};
 use gpui_kit::*;
 mod bridge;
+mod models;
 mod ui;
 mod utils;
 

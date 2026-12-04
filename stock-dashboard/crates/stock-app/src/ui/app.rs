@@ -11,81 +11,14 @@ use gpui_kit::component::{Icon, IconName};
 use gpui_kit::prelude::FluentBuilder as _;
 
 use gpui_kit::*;
-use stock_data::common::types::{SearchResult, SearchResultType};
-
 use crate::bridge::DataBridge;
 use crate::ui::detail_panel::DetailPanel;
+use crate::ui::navigation::DetailTarget;
 use crate::ui::overview_panel::OverviewPanel;
 use crate::ui::ranklist_panel::RanklistPanel;
 use crate::ui::search_list::SearchList;
+use crate::ui::state::StockAppState;
 use crate::utils::local_store::LocalStore;
-
-#[derive(Clone, PartialEq, Debug)]
-pub enum DetailTarget {
-    Index {
-        secid: String, // 完整 secid："1.000001"——经 index_secid() 查表获得
-        code: String,  // 展示用 "000001"
-        name: String,  // 展示用 "上证指数"
-    },
-    Stock {
-        secid: String, // 完整 secid："0.600519"——经 secid() 规则函数或 f13.f12 拼接
-        code: String,
-        name: String,
-    },
-}
-
-impl DetailTarget {
-    pub fn secid(&self) -> &str {
-        match self {
-            Self::Index { secid, .. } | Self::Stock { secid, .. } => secid,
-        }
-    }
-
-    pub fn code(&self) -> &str {
-        match self {
-            Self::Index { code, .. } | Self::Stock { code, .. } => code,
-        }
-    }
-    pub fn name(&self) -> &str {
-        match self {
-            Self::Index { name, .. } | Self::Stock { name, .. } => name,
-        }
-    }
-
-    pub fn from_search(r: &SearchResult) -> Option<Self> {
-        let market_no = match r.market.as_str() {
-            "sh" => "1",
-            "sz" | "bj" => "0",
-            _ => return None,
-        };
-        let code = r.code.strip_prefix(r.market.as_str())?;
-        let secid = format!("{market_no}.{code}");
-        match r.category {
-            Some(SearchResultType::Stock) => Some(Self::Stock {
-                secid,
-                code: code.to_string(),
-                name: r.name.clone(),
-            }),
-            Some(SearchResultType::Index) => Some(Self::Index {
-                secid,
-                code: code.to_string(),
-                name: r.name.clone(),
-            }),
-            _ => None,
-        }
-    }
-}
-pub struct StockAppState {
-    pub active_detail: Option<DetailTarget>,
-}
-
-impl StockAppState {
-    pub fn new() -> Self {
-        Self {
-            active_detail: None,
-        }
-    }
-}
 
 #[derive(Clone)]
 pub enum AppPanel {

@@ -2,9 +2,11 @@ use std::sync::Arc;
 
 use crate::{
     bridge::DataBridge,
+    models::NorthDeal,
     ui::{
-        app::{DetailTarget, StockAppState},
+        navigation::DetailTarget,
         polling_util::spawn_polling_loop,
+        state::StockAppState,
         theme::{AppThemePalette, theme_palette},
     },
 };
@@ -23,12 +25,6 @@ pub struct IndexSnapshot {
     pub change: f64,           // 涨跌额（涨了多少点）
     pub change_pct: f64,       // 涨跌幅（小数，如0.025 = +2.5%）
     pub turnover_amount: f64,  // 成交额
-}
-
-/// 北上成交聚合（UI 本地派生状态，非 client 模型）
-pub struct NorthDeal {
-    pub total_wan: f64,          // 沪+深 deal_amt 之和（万元）
-    pub date: chrono::NaiveDate, // 最新行日期（T-1）
 }
 
 pub struct OverviewPanel {
@@ -51,19 +47,6 @@ impl OverviewPanel {
         cx: &mut Context<Self>,
         app_state: Entity<StockAppState>,
     ) -> Self {
-        // let (tx, rx) = async_channel::unbounded::<Vec<IndexQuote>>();
-        // let polling_handle1 = bridge.start_polling_index_quotes(tx);
-        // cx.spawn(async move |this, cx| {
-        //     while let Ok(quotes) = rx.recv().await {
-        //         let _ = this.update(cx, |s, cx| {
-        //             // s.last_refresh = Some(chrono::Local::now());
-        //             s.update_snapshots(quotes);
-        //             cx.notify();
-        //         });
-        //     }
-        // })
-        // .detach();
-
         let polling_handle1 = spawn_polling_loop(
             bridge.clone(),
             cx,
@@ -72,19 +55,6 @@ impl OverviewPanel {
                 s.update_snapshots(data);
             },
         );
-
-        // let (tx, rx) = async_channel::unbounded::<MarketFundFlow>();
-        // let polling_handle2 = bridge.start_polling_market_fund_flow(tx);
-        // cx.spawn(async move |this, cx| {
-        //     while let Ok(data) = rx.recv().await {
-        //         let _ = this.update(cx, |s, cx| {
-        //             // s.last_refresh = Some(chrono::Local::now());
-        //             s.market_fund_flow = Some(data);
-        //             cx.notify();
-        //         });
-        //     }
-        // })
-        // .detach();
 
         let polling_handle2 = spawn_polling_loop(
             bridge.clone(),
@@ -100,7 +70,6 @@ impl OverviewPanel {
             cx,
             |bridge, tx| bridge.start_polling_northbound_summary(tx),
             |s, data, _cx| {
-                // s.market_fund_flow = Some(data);
                 s.north_summary = data.first().cloned();
             },
         );
@@ -109,7 +78,6 @@ impl OverviewPanel {
             cx,
             |bridge, tx| bridge.start_polling_industry_board(tx),
             |s, data, _cx| {
-                // println!("polling_handle4 {:?}", data);
                 s.industry_board = data;
             },
         );
@@ -266,11 +234,7 @@ impl OverviewPanel {
         }
         format!("{:.2}", a / b)
     }
-    fn render_market_content(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = self.theme;
-        let color = theme.color_rise;
-        let market_snapshot = &self.market_snapshot;
-        let strongest_board = self.industry_board.first();
+    fn render_market_content(&self) -> impl IntoElement {
         div()
             .grid()
             .grid_cols(3)
@@ -279,258 +243,297 @@ impl OverviewPanel {
             .w_full()
             .justify_between()
             .children(vec![
-                self.card(("market-card", 0usize))
-                    .h_32()
-                    .child(
-                        div()
-                            .mb_2()
-                            .text_sm()
-                            .text_color(theme.text_secondary)
-                            .font_bold()
-                            .child(format!("市场涨跌")),
-                    )
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .text_2xl()
-                            .text_color(theme.color_rise)
-                            .children(vec![
-                                div().text_color(theme.color_rise).child(
-                                    market_snapshot
-                                        .as_ref()
-                                        .map_or("--".to_string(), |s| s.up_count.to_string()),
-                                ),
-                                div().text_color(theme.text_tertiary).child(" / "),
-                                div().text_color(theme.color_fall).child(
-                                    market_snapshot
-                                        .as_ref()
-                                        .map_or("--".to_string(), |s| s.down_count.to_string()),
-                                ),
-                            ]),
-                    )
-                    .child(
-                        h_flex()
-                            .mt_auto()
-                            .justify_between()
-                            .text_xs()
-                            .text_color(theme.text_tertiary)
-                            .children(vec![
-                                div().child("上涨 / 下跌"),
-                                div().child(format!(
-                                    "{}平",
-                                    market_snapshot
-                                        .as_ref()
-                                        .map_or("--".to_string(), |s| s.flat_count.to_string())
-                                )),
-                            ]),
-                    ),
-                self.card(("market-card", 1usize))
-                    .h_32()
-                    .child(
-                        div()
-                            .mb_2()
-                            .text_sm()
-                            .text_color(theme.text_secondary)
-                            .font_bold()
-                            .child(format!("涨跌停")),
-                    )
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .text_2xl()
-                            .text_color(theme.color_rise)
-                            .children(vec![
-                                div().text_color(theme.color_rise).child(
-                                    market_snapshot
-                                        .as_ref()
-                                        .map_or("--".to_string(), |s| s.limit_up.to_string()),
-                                ),
-                                div().text_color(theme.text_tertiary).child("/"),
-                                div().text_color(theme.color_fall).child(
-                                    market_snapshot
-                                        .as_ref()
-                                        .map_or("--".to_string(), |s| s.limit_down.to_string()),
-                                ),
-                            ]),
-                    )
-                    .child(
-                        h_flex()
-                            .mt_auto()
-                            .justify_between()
-                            .text_xs()
-                            .text_color(theme.text_tertiary)
-                            .children(vec![div().child("涨停 / 跌停")]),
-                    ),
-                self.card(("market-card", 2usize))
-                    .h_32()
-                    .child(
-                        div()
-                            .mb_2()
-                            .text_sm()
-                            .text_color(theme.text_secondary)
-                            .font_bold()
-                            .child(format!("全市场成交额")),
-                    )
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .text_2xl()
-                            .text_color(theme.text_secondary)
-                            .child(market_snapshot.as_ref().map_or("--".to_string(), |s| {
-                                // 注意：不能写成 format!("{:.2}亿", s.total_amount.to_string())，
-                                // {:.2} 对字符串是截取前 2 字符，会把 10456.78 显示成 "10亿"
-                                format!("{:.2}亿", s.total_amount)
-                            })),
-                    )
-                    .child(
-                        h_flex()
-                            .mt_auto()
-                            .justify_between()
-                            .text_xs()
-                            .text_color(theme.text_tertiary)
-                            .child(format!("A 股实时成交额快照")),
-                    ),
-                self.card(("market-card", 3usize))
-                    .h_32()
-                    .child(
-                        div()
-                            .mb_2()
-                            .text_sm()
-                            .text_color(theme.text_secondary)
-                            .font_bold()
-                            .child(format!("北向成交占比%")),
-                    )
-                    .child(
-                        h_flex()
-                            .items_end()
-                            .gap_2()
-                            .text_2xl()
-                            .text_color(theme.text_secondary)
-                            .children(vec![
-                                div().child(format!(
-                                    "{}%",
-                                    Self::pct(
-                                        self.north_deal.as_ref().map_or(0.0, |d| d.total_wan),
-                                        self.market_snapshot
-                                            .as_ref()
-                                            .map_or(0.0, |s| s.total_amount),
-                                    )
-                                )),
-                                div()
-                                    .text_xs()
-                                    .text_color(theme.text_tertiary)
-                                    .child(format!(
-                                        "{}",
-                                        self.north_deal.as_ref().map_or("--".to_string(), |s| s
-                                            .date
-                                            .format("%Y-%m-%d")
-                                            .to_string()),
-                                    )),
-                            ]),
-                    )
-                    .child(
-                        h_flex()
-                            .mt_auto()
-                            .justify_between()
-                            .text_xs()
-                            .text_color(theme.text_tertiary)
-                            .children(vec![
-                                div().child(format!(
-                                    "上涨 {} / 下跌 {}",
-                                    self.north_summary
-                                        .as_ref()
-                                        .map_or("--".to_string(), |d| d.up_count.to_string()),
-                                    self.north_summary
-                                        .as_ref()
-                                        .map_or("--".to_string(), |d| d.down_count.to_string())
-                                )),
-                                div().child(format!("沪股通")),
-                            ]),
-                    ),
-                self.card(("market-card", 4usize))
-                    .h_32()
-                    .child(
-                        div()
-                            .mb_2()
-                            .text_sm()
-                            .text_color(theme.text_secondary)
-                            .font_bold()
-                            .child(format!("大盘主力")),
-                    )
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .text_2xl()
-                            .text_color(theme.text_secondary)
-                            .child(
-                                self.market_fund_flow
-                                    .as_ref()
-                                    .map_or("--".to_string(), |s| {
-                                        format!("{:.2}亿", yuan_to_yi(s.main_net_inflow))
-                                    }),
-                            ),
-                    )
-                    .child(
-                        h_flex()
-                            .mt_auto()
-                            .justify_between()
-                            .text_xs()
-                            .text_color(theme.text_tertiary)
-                            .children(vec![
-                                div().child(
-                                    self.market_fund_flow
-                                        .as_ref()
-                                        .map_or("--".to_string(), |s| {
-                                            format!("占比 {:.2}%", s.main_net_inflow_percent)
-                                        }),
-                                ),
-                                div().child(
-                                    self.market_fund_flow
-                                        .as_ref()
-                                        .map_or("--".to_string(), |s| format!("{}", s.date)),
-                                ),
-                            ]),
-                    ),
-                self.card(("market-card", 5usize))
-                    .h_32()
-                    .child(
-                        div()
-                            .mb_2()
-                            .text_sm()
-                            .text_color(theme.text_secondary)
-                            .font_bold()
-                            .child(format!("最强板块")),
-                    )
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .text_2xl()
-                            .text_color(theme.text_secondary)
-                            .child(
-                                strongest_board.map_or("--".to_string(), |s| s.name.to_string()),
-                            ),
-                    )
-                    .child(
-                        h_flex()
-                            .mt_auto()
-                            .justify_between()
-                            .text_xs()
-                            .text_color(theme.text_tertiary)
-                            .children(vec![
-                                div()
-                                    .text_color(strongest_board.map_or(theme.text_tertiary, |s| {
-                                        match s.change_percent > 0.0 {
-                                            true => theme.color_rise,
-                                            false => theme.color_fall,
-                                        }
-                                    }))
-                                    .child(strongest_board.map_or("--".to_string(), |s| {
-                                        format!("{:+.2}%", s.change_percent)
-                                    })),
-                                div().child(format!("行业强度")),
-                            ]),
-                    ),
+                self.render_market_breadth_card(),
+                self.render_limit_card(),
+                self.render_total_amount_card(),
+                self.render_north_deal_card(),
+                self.render_main_fund_card(),
+                self.render_strongest_board_card(),
             ])
+    }
+
+    /// 市场涨跌卡：全市场上涨/下跌/平家数（market_snapshot 轮询）
+    fn render_market_breadth_card(&self) -> Stateful<Div> {
+        let theme = self.theme;
+        let market_snapshot = &self.market_snapshot;
+        self.card(("market-card", 0usize))
+            .h_32()
+            .child(
+                div()
+                    .mb_2()
+                    .text_sm()
+                    .text_color(theme.text_secondary)
+                    .font_bold()
+                    .child(format!("市场涨跌")),
+            )
+            .child(
+                h_flex()
+                    .gap_2()
+                    .text_2xl()
+                    .text_color(theme.color_rise)
+                    .children(vec![
+                        div().text_color(theme.color_rise).child(
+                            market_snapshot
+                                .as_ref()
+                                .map_or("--".to_string(), |s| s.up_count.to_string()),
+                        ),
+                        div().text_color(theme.text_tertiary).child(" / "),
+                        div().text_color(theme.color_fall).child(
+                            market_snapshot
+                                .as_ref()
+                                .map_or("--".to_string(), |s| s.down_count.to_string()),
+                        ),
+                    ]),
+            )
+            .child(
+                h_flex()
+                    .mt_auto()
+                    .justify_between()
+                    .text_xs()
+                    .text_color(theme.text_tertiary)
+                    .children(vec![
+                        div().child("上涨 / 下跌"),
+                        div().child(format!(
+                            "{}平",
+                            market_snapshot
+                                .as_ref()
+                                .map_or("--".to_string(), |s| s.flat_count.to_string())
+                        )),
+                    ]),
+            )
+    }
+
+    /// 涨跌停卡：涨停/跌停家数（market_snapshot 轮询）
+    fn render_limit_card(&self) -> Stateful<Div> {
+        let theme = self.theme;
+        let market_snapshot = &self.market_snapshot;
+        self.card(("market-card", 1usize))
+            .h_32()
+            .child(
+                div()
+                    .mb_2()
+                    .text_sm()
+                    .text_color(theme.text_secondary)
+                    .font_bold()
+                    .child(format!("涨跌停")),
+            )
+            .child(
+                h_flex()
+                    .gap_2()
+                    .text_2xl()
+                    .text_color(theme.color_rise)
+                    .children(vec![
+                        div().text_color(theme.color_rise).child(
+                            market_snapshot
+                                .as_ref()
+                                .map_or("--".to_string(), |s| s.limit_up.to_string()),
+                        ),
+                        div().text_color(theme.text_tertiary).child("/"),
+                        div().text_color(theme.color_fall).child(
+                            market_snapshot
+                                .as_ref()
+                                .map_or("--".to_string(), |s| s.limit_down.to_string()),
+                        ),
+                    ]),
+            )
+            .child(
+                h_flex()
+                    .mt_auto()
+                    .justify_between()
+                    .text_xs()
+                    .text_color(theme.text_tertiary)
+                    .children(vec![div().child("涨停 / 跌停")]),
+            )
+    }
+
+    /// 全市场成交额卡（market_snapshot 轮询）
+    fn render_total_amount_card(&self) -> Stateful<Div> {
+        let theme = self.theme;
+        let market_snapshot = &self.market_snapshot;
+        self.card(("market-card", 2usize))
+            .h_32()
+            .child(
+                div()
+                    .mb_2()
+                    .text_sm()
+                    .text_color(theme.text_secondary)
+                    .font_bold()
+                    .child(format!("全市场成交额")),
+            )
+            .child(
+                h_flex()
+                    .gap_2()
+                    .text_2xl()
+                    .text_color(theme.text_secondary)
+                    .child(market_snapshot.as_ref().map_or("--".to_string(), |s| {
+                        // 注意：不能写成 format!("{:.2}亿", s.total_amount.to_string())，
+                        // {:.2} 对字符串是截取前 2 字符，会把 10456.78 显示成 "10亿"
+                        format!("{:.2}亿", s.total_amount)
+                    })),
+            )
+            .child(
+                h_flex()
+                    .mt_auto()
+                    .justify_between()
+                    .text_xs()
+                    .text_color(theme.text_tertiary)
+                    .child(format!("A 股实时成交额快照")),
+            )
+    }
+
+    /// 北向成交占比卡：北向成交额/全市场成交额
+    /// （north_deal 一次性请求 + market_snapshot 轮询 + north_summary 轮询）
+    fn render_north_deal_card(&self) -> Stateful<Div> {
+        let theme = self.theme;
+        self.card(("market-card", 3usize))
+            .h_32()
+            .child(
+                div()
+                    .mb_2()
+                    .text_sm()
+                    .text_color(theme.text_secondary)
+                    .font_bold()
+                    .child(format!("北向成交占比%")),
+            )
+            .child(
+                h_flex()
+                    .items_end()
+                    .gap_2()
+                    .text_2xl()
+                    .text_color(theme.text_secondary)
+                    .children(vec![
+                        div().child(format!(
+                            "{}%",
+                            Self::pct(
+                                self.north_deal.as_ref().map_or(0.0, |d| d.total_wan),
+                                self.market_snapshot.as_ref().map_or(0.0, |s| s.total_amount),
+                            )
+                        )),
+                        div()
+                            .text_xs()
+                            .text_color(theme.text_tertiary)
+                            .child(format!(
+                                "{}",
+                                self.north_deal.as_ref().map_or("--".to_string(), |s| s
+                                    .date
+                                    .format("%Y-%m-%d")
+                                    .to_string()),
+                            )),
+                    ]),
+            )
+            .child(
+                h_flex()
+                    .mt_auto()
+                    .justify_between()
+                    .text_xs()
+                    .text_color(theme.text_tertiary)
+                    .children(vec![
+                        div().child(format!(
+                            "上涨 {} / 下跌 {}",
+                            self.north_summary
+                                .as_ref()
+                                .map_or("--".to_string(), |d| d.up_count.to_string()),
+                            self.north_summary
+                                .as_ref()
+                                .map_or("--".to_string(), |d| d.down_count.to_string())
+                        )),
+                        div().child(format!("沪股通")),
+                    ]),
+            )
+    }
+
+    /// 大盘主力卡：主力净流入（market_fund_flow 轮询）
+    fn render_main_fund_card(&self) -> Stateful<Div> {
+        let theme = self.theme;
+        self.card(("market-card", 4usize))
+            .h_32()
+            .child(
+                div()
+                    .mb_2()
+                    .text_sm()
+                    .text_color(theme.text_secondary)
+                    .font_bold()
+                    .child(format!("大盘主力")),
+            )
+            .child(
+                h_flex()
+                    .gap_2()
+                    .text_2xl()
+                    .text_color(theme.text_secondary)
+                    .child(
+                        self.market_fund_flow
+                            .as_ref()
+                            .map_or("--".to_string(), |s| {
+                                format!("{:.2}亿", yuan_to_yi(s.main_net_inflow))
+                            }),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .mt_auto()
+                    .justify_between()
+                    .text_xs()
+                    .text_color(theme.text_tertiary)
+                    .children(vec![
+                        div().child(
+                            self.market_fund_flow
+                                .as_ref()
+                                .map_or("--".to_string(), |s| {
+                                    format!("占比 {:.2}%", s.main_net_inflow_percent)
+                                }),
+                        ),
+                        div().child(
+                            self.market_fund_flow
+                                .as_ref()
+                                .map_or("--".to_string(), |s| format!("{}", s.date)),
+                        ),
+                    ]),
+            )
+    }
+
+    /// 最强板块卡：行业强度榜第一名（industry_board 轮询）
+    fn render_strongest_board_card(&self) -> Stateful<Div> {
+        let theme = self.theme;
+        let strongest_board = self.industry_board.first();
+        self.card(("market-card", 5usize))
+            .h_32()
+            .child(
+                div()
+                    .mb_2()
+                    .text_sm()
+                    .text_color(theme.text_secondary)
+                    .font_bold()
+                    .child(format!("最强板块")),
+            )
+            .child(
+                h_flex()
+                    .gap_2()
+                    .text_2xl()
+                    .text_color(theme.text_secondary)
+                    .child(
+                        strongest_board.map_or("--".to_string(), |s| s.name.to_string()),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .mt_auto()
+                    .justify_between()
+                    .text_xs()
+                    .text_color(theme.text_tertiary)
+                    .children(vec![
+                        div()
+                            .text_color(strongest_board.map_or(theme.text_tertiary, |s| {
+                                match s.change_percent > 0.0 {
+                                    true => theme.color_rise,
+                                    false => theme.color_fall,
+                                }
+                            }))
+                            .child(strongest_board.map_or("--".to_string(), |s| {
+                                format!("{:+.2}%", s.change_percent)
+                            })),
+                        div().child(format!("行业强度")),
+                    ]),
+            )
     }
 }
 impl Render for OverviewPanel {
@@ -540,6 +543,6 @@ impl Render for OverviewPanel {
             .v_flex()
             .gap_3()
             .child(self.render_indicator_cards(window, cx))
-            .child(self.render_market_content(cx))
+            .child(self.render_market_content())
     }
 }

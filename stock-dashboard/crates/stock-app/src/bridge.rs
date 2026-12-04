@@ -4,7 +4,8 @@ use stock_data::{
     common::types::SearchResult, spawn_polling,
 };
 
-use crate::ui::overview_panel::NorthDeal;
+use crate::models::NorthDeal;
+
 pub struct DataBridge {
     rt: tokio::runtime::Runtime,
     pub client: Arc<EastmoneyClient>,

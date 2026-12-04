@@ -12,8 +12,9 @@ use stock_data::{DetailQuote, PollingHandle, TimeLine};
 use crate::{
     bridge::DataBridge,
     ui::{
-        app::{DetailTarget, StockAppState},
+        navigation::DetailTarget,
         polling_util,
+        state::StockAppState,
         theme::{AVG_PRICE_COLOR, theme_palette},
     },
 };
@@ -23,7 +24,7 @@ const TIMELINE_SLOTS: usize = 242;
 
 pub struct DetailPanel {
     target: DetailTarget,
-    app_stae: Entity<StockAppState>,
+    app_state: Entity<StockAppState>,
     _bridge: Arc<DataBridge>,
     polling_handle: Vec<PollingHandle>,
     detail: Option<DetailQuote>,
@@ -61,7 +62,7 @@ impl DetailPanel {
         );
         Self {
             target,
-            app_stae: app_state.clone(),
+            app_state: app_state.clone(),
             _bridge: bridge,
             polling_handle: vec![p1, p2],
             detail: None,
@@ -79,7 +80,7 @@ impl DetailPanel {
     }
 
     pub fn go_back(&self, cx: &mut Context<Self>) {
-        self.app_stae.update(cx, |s, cx| {
+        self.app_state.update(cx, |s, cx| {
             s.active_detail = None;
             cx.notify();
         })
