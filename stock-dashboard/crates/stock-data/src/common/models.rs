@@ -227,12 +227,18 @@ pub struct NorthboundDaily {
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct StockBoard {
+    pub rank: usize,
+
     pub name: String,
     pub code: String,
     pub price: f64,
-    pub change_percent: f64,
+
     pub change: f64,
+    pub change_percent: f64,
+
     pub total_market_cap: f64,
+    /** 换手率% */
+    pub turnover_rate: f64,
     pub rise_count: u32,
     pub fall_count: u32,
     pub leading_stock: String,
@@ -262,4 +268,27 @@ pub struct DetailQuote {
     pub pb: Option<f64>,            // 市净率（f23）
     pub total_mv: Option<f64>,      // 总市值 亿元（f20，元→亿）
     pub circ_mv: Option<f64>,       // 流通市值 亿元（f21，元→亿）
+}
+
+/**
+ * 行业板块列表项
+ */
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct IndustryBoard {
+    pub rank: u32,
+
+    pub name: String,
+    pub code: String,
+    pub price: f64,
+
+    pub change: f64,
+    pub change_percent: f64,
+
+    pub total_market_cap: f64,
+    /** 换手率% */
+    pub turnover_rate: f64,
+    pub rise_count: u32,
+    pub fall_count: u32,
+    pub leading_stock: String,
+    pub leading_stock_change_percent: f64,
 }

@@ -1,4 +1,5 @@
 pub mod app;
+pub mod boards_panel;
 pub mod detail_panel;
 pub mod navigation;
 pub mod overview_panel;

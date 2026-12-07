@@ -3,6 +3,7 @@ use crate::common::models::*;
 use crate::data::cache::{AnyTtlCach, cache_prefix};
 use crate::data::eastmoney_types as raw;
 use crate::data::normalize as norm;
+use reqwest::Url;
 use serde_json::Value;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -17,6 +18,8 @@ const A_SHARE_LIST_URL: &str = "https://assets.linkdiary.cn/shares/zh_a_list.jso
 const BASE_DC: &str = "https://datacenter-web.eastmoney.com/api/data/v1/get";
 
 const HIS_UT: &str = "b2884a393a59ad64002292a3e90d46a5";
+
+const EM_BOARD_LIST_URL: &str = "https://17.push2.eastmoney.com/api/qt/clist/get";
 
 #[derive(Clone)]
 pub struct EastmoneyClient {
@@ -361,7 +364,8 @@ impl EastmoneyClient {
                 .as_array()
                 .unwrap_or(&vec![])
                 .iter()
-                .map(raw::parse_stock_board_row),
+                .enumerate()
+                .map(|(i, row)| raw::parse_stock_board_row(row, i + 1)),
         );
         Ok(out)
     }
@@ -379,7 +383,8 @@ impl EastmoneyClient {
                 .as_array()
                 .unwrap_or(&vec![])
                 .iter()
-                .map(raw::parse_stock_board_row),
+                .enumerate()
+                .map(|(i, row)| raw::parse_stock_board_row(row, i + 1)),
         );
         Ok(out)
     }
@@ -426,5 +431,111 @@ impl EastmoneyClient {
                 .filter_map(raw::parse_timeline_line)
                 .collect(),
         })
+    }
+}
+
+// Copy：无字段 marker 枚举；bridge 的轮询工厂闭包（Fn）每轮要把值复制进 async move 块，
+// 非 Copy 会因 move 耗尽闭包捕获导致 E0507
+#[derive(Debug, PartialEq, Clone, Copy)]
+pub enum BoardsType {
+    INDUSTRY,
+    CONCEPT,
+}
+impl EastmoneyClient {
+    pub async fn get_board_list(&self, get_type: BoardsType) -> Result<Vec<StockBoard>> {
+        let is_concept = get_type == BoardsType::CONCEPT;
+        let (fid, fields, fs) = if is_concept {
+            (
+                "f12",
+                "f2,f3,f4,f8,f12,f14,f15,f16,f17,f18,f20,f21,f24,f25,f22,f33,f11,f62,f128,f124,f107,f104,f105,f136",
+                "m:90 t:3 f:!50",
+            )
+        } else {
+            (
+                "f3",
+                "f1,f2,f3,f4,f5,f6,f7,f8,f9,f10,f12,f13,f14,f15,f16,f17,f18,f20,f21,f23,f24,f25,f26,f22,f33,f11,f62,f128,f136,f115,f152,f124,f107,f104,f105,f140,f141,f207,f208,f209,f222",
+                "m:90 t:2 f:!50",
+            )
+        };
+        let mut params = vec![
+            ("po", "1"),
+            ("np", "1"),
+            ("ut", "bd1d9ddb04089700cf9c27f6f7426281"),
+            ("fltt", "2"),
+            ("invt", "2"),
+            ("fid", fid),
+            ("fs", fs),
+            ("pn", "1"),
+            ("pz", "500"),
+            ("fields", fields),
+        ];
+        let url = Url::parse_with_params(EM_BOARD_LIST_URL, &params)
+            .expect("")
+            .to_string();
+        params[1] = ("1", "2");
+
+        let v = self.get_json(&url).await?;
+        let first = raw::take_data(&v, "clist/get")?;
+        let total = raw::int_field(first, "total");
+
+        let mut allData = Vec::with_capacity(total as usize);
+        allData.extend(
+            first["diff"]
+                .as_array()
+                .unwrap_or(&vec![])
+                .iter()
+                .enumerate()
+                .map(|(i, row)| raw::parse_stock_board_row(row, i + 1)),
+        );
+        Ok(allData)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn test_board_list() {
+        let client = EastmoneyClient::new().unwrap();
+        let get_type = BoardsType::INDUSTRY;
+        // let get_type = BoardsType::CONCEPT;
+        let is_concept = get_type == BoardsType::CONCEPT;
+
+        let (fid, fields, fs) = if is_concept {
+            (
+                "f12",
+                "f2,f3,f4,f8,f12,f14,f15,f16,f17,f18,f20,f21,f24,f25,f22,f33,f11,f62,f128,f124,f107,f104,f105,f136",
+                "m:90 t:3 f:!50",
+            )
+        } else {
+            (
+                "f3",
+                "f1,f2,f3,f4,f5,f6,f7,f8,f9,f10,f12,f13,f14,f15,f16,f17,f18,f20,f21,f23,f24,f25,f26,f22,f33,f11,f62,f128,f136,f115,f152,f124,f107,f104,f105,f140,f141,f207,f208,f209,f222",
+                "m:90 t:2 f:!50",
+            )
+        };
+        let url = Url::parse_with_params(
+            EM_BOARD_LIST_URL,
+            &[
+                ("po", "1"),
+                ("np", "1"),
+                ("ut", "bd1d9ddb04089700cf9c27f6f7426281"),
+                ("fltt", "2"),
+                ("invt", "2"),
+                ("fid", fid),
+                ("fs", fs),
+                ("pn", "1"),
+                ("pz", "1"),
+                ("fields", fields),
+            ],
+        )
+        .expect("")
+        .to_string();
+
+        let v = client.get_json(&url).await.unwrap();
+        let data = raw::take_data(&v, "clist/get").unwrap();
+
+        println!("get_board_list {:?}", data);
     }
 }

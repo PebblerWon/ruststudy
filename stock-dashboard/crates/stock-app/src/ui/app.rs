@@ -10,8 +10,8 @@ use gpui_kit::component::sidebar::{
 use gpui_kit::component::{Icon, IconName};
 use gpui_kit::prelude::FluentBuilder as _;
 
-use gpui_kit::*;
 use crate::bridge::DataBridge;
+use crate::ui::boards_panel::BoardsPanel;
 use crate::ui::detail_panel::DetailPanel;
 use crate::ui::navigation::DetailTarget;
 use crate::ui::overview_panel::OverviewPanel;
@@ -19,11 +19,13 @@ use crate::ui::ranklist_panel::RanklistPanel;
 use crate::ui::search_list::SearchList;
 use crate::ui::state::StockAppState;
 use crate::utils::local_store::LocalStore;
+use gpui_kit::*;
 
 #[derive(Clone)]
 pub enum AppPanel {
     Overview(Entity<OverviewPanel>),
     Ranklist(Entity<RanklistPanel>),
+    Boards(Entity<BoardsPanel>),
 }
 
 pub struct StockAppMenuItem {
@@ -46,6 +48,7 @@ pub struct StockApp {
     app_state: Entity<StockAppState>,
     detail: Option<Entity<DetailPanel>>,
     search_list: Entity<SearchList>,
+    // boards: Entity<BoardsPanel>,
 }
 
 impl StockApp {
@@ -58,6 +61,7 @@ impl StockApp {
         let app_state = cx.new(|cx| StockAppState::new());
         let overview_panel = cx.new(|cx| OverviewPanel::new(bridge.clone(), cx, app_state.clone()));
         let ranklist_panel = cx.new(|cx| RanklistPanel::new(bridge.clone(), window, cx));
+        let boards_panel = cx.new(|cx| BoardsPanel::new(bridge.clone(), window, cx));
         let menus = vec![
             StockAppMenuItem {
                 label: "总览".into(),
@@ -70,6 +74,12 @@ impl StockApp {
                 key: "ranklist".into(),
                 panel: AppPanel::Ranklist(ranklist_panel),
                 icon: LucideIcon::TrendingUp,
+            },
+            StockAppMenuItem {
+                label: "板块".into(),
+                key: "boards".into(),
+                panel: AppPanel::Boards(boards_panel),
+                icon: LucideIcon::Layers,
             },
         ];
 
@@ -97,7 +107,7 @@ impl StockApp {
 
         Self {
             collapsed: false,
-            active_key: menus[0].key.clone(),
+            active_key: menus[2].key.clone(),
             menus,
             _bridge: bridge.clone(),
             app_state,
@@ -140,8 +150,6 @@ impl StockApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let icon_collapsed = self.collapsed;
-
         let content_panel = self
             .menus
             .iter()
@@ -154,6 +162,7 @@ impl StockApp {
             match panel {
                 AppPanel::Overview(v) => v.clone().into_any_element(),
                 AppPanel::Ranklist(v) => v.clone().into_any_element(),
+                AppPanel::Boards(v) => v.clone().into_any_element(),
             }
         } else {
             div().child("开发中...").into_any_element()

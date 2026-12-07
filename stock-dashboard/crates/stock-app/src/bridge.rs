@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use stock_data::{
-    DataError, DetailQuote, EastmoneyClient, PollingHandle, TencentClient, TimeLine,
-    common::types::SearchResult, spawn_polling,
+    DataError, DetailQuote, EastmoneyClient, PollingHandle, StockBoard, TencentClient, TimeLine,
+    common::types::SearchResult, data::eastmoney::BoardsType, spawn_polling,
 };
 
 use crate::models::NorthDeal;
@@ -237,5 +237,25 @@ impl DataBridge {
     pub fn search_stocks(&self, keyword: &str) -> Result<Vec<SearchResult>, DataError> {
         self.rt
             .block_on(async { self.tencent.search(keyword).await })
+    }
+
+    pub fn start_polling_boards_list(
+        &self,
+        boards_type: BoardsType,
+        tx: async_channel::Sender<Vec<StockBoard>>,
+    ) -> PollingHandle {
+        let client = self.client.clone();
+
+        self.rt.block_on(async move {
+            spawn_polling(
+                move || {
+                    let client = client.clone();
+                    async move { client.get_board_list(boards_type).await }
+                },
+                move |data| {
+                    let _ = tx.try_send(data);
+                },
+            )
+        })
     }
 }
