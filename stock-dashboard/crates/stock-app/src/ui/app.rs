@@ -4,6 +4,7 @@ use gpui_kit::ParentElement as _;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::base::{Button, h_flex, v_flex};
 use gpui_kit::component::ActiveTheme;
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::sidebar::{
     Sidebar, SidebarFooter, SidebarGroup, SidebarHeader, SidebarMenu, SidebarMenuItem,
 };
@@ -182,7 +183,11 @@ impl StockApp {
             )
             .child(
                 div()
+                    // .overflow_y_scrollbar()
                     .flex_1()
+                    // 面板根用 h_full 撑满，此层必须钳住高度（min_h_0），否则被子
+                    // 内容撑开后 100% 解析到的是被撑大的高度，面板内部滚动全失效
+                    .min_h_0()
                     .rounded(cx.theme().radius)
                     .border_1()
                     .border_color(cx.theme().border)

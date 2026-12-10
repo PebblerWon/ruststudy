@@ -3,6 +3,9 @@ use std::sync::Arc;
 use crate::bridge::{self, DataBridge};
 use crate::ui::polling_util;
 use crate::ui::theme::{AppThemePalette, theme_palette};
+use crate::utils::format::format_wan_yi;
+use gpui_kit::component::marker::{Marker, MarkerContent, MarkerVariant};
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _};
 
 use gpui_kit::{
@@ -56,16 +59,100 @@ impl BoardsPanel {
         cx.notify();
     }
 
-    fn render_board_card(&self, item: &StockBoard, _: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn render_board_card(
+        &self,
+        item: &StockBoard,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let theme = AppThemePalette::for_appearance(cx.theme().is_dark());
 
-        div()
+        let (rank_bg, rank_color) = match item.rank > 3 {
+            true => (theme.bg_tertiary, theme.text_tertiary),
+            false => (theme.color_accent_bg, theme.color_accent),
+        };
+        let text_color = match item.change_percent >= 0.0 {
+            true => theme.color_rise,
+            false => theme.color_fall,
+        };
+        v_flex()
+            .id(item.code.clone())
             .p_3()
             .rounded_xl()
             .border_1()
-            .border_color(theme.border_secondary)
+            .border_color(theme.border_primary)
             .bg(theme.bg_secondary)
-            .child("a")
+            .w_full()
+            .text_xs()
+            .gap_1()
+            .hover(|style| style.border_color(theme.border_focus))
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .rounded_sm()
+                            .text_center()
+                            .w_6()
+                            .h_6()
+                            .line_height(px(24.0))
+                            .bg(rank_bg)
+                            .text_color(rank_color)
+                            .child(item.rank.to_string()),
+                    )
+                    .child(item.name.clone()),
+            )
+            .child(
+                div()
+                    .text_lg()
+                    .text_color(text_color)
+                    .child(format!("{:+.2}%", item.change_percent)),
+            )
+            .child(
+                h_flex()
+                    .gap_3()
+                    .child(
+                        v_flex()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.text_tertiary)
+                                    .child("总市值"),
+                            )
+                            .child(div().text_xs().child(format_wan_yi(item.total_market_cap))),
+                    )
+                    .child(
+                        v_flex()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.text_tertiary)
+                                    .child("换手率"),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .child(format!("{:+.2}%", item.turnover_rate)),
+                            ),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_color(theme.color_rise)
+                            .child(format!("{} 涨", item.rise_count)),
+                    )
+                    .child(
+                        div()
+                            .text_color(theme.color_fall)
+                            .child(format!("{} 跌", item.fall_count)),
+                    ),
+            )
+            .child(div().w_full().h_px().bg(theme.border_primary))
     }
 }
 impl Render for BoardsPanel {
@@ -80,26 +167,39 @@ impl Render for BoardsPanel {
             1 => &self.industry_boards,
             _ => &empty_arr,
         };
-        div().h_full().children(vec![
-            div().child(
-                TabBar::new("segmented-tabs")
-                    .outline()
-                    .selected_index(self.active_index)
-                    .on_click(cx.listener(Self::handle_tab_change))
-                    .child(Tab::new().label("行业板块").prefix(IconName::Building2))
-                    .child(Tab::new().label("概念板块").prefix(IconName::Bot)),
-            ),
-            div()
-                .h_full()
-                .grid()
-                .grid_cols(4)
-                .gap_3()
-                .p_3()
-                .rounded_md()
-                .bg(theme.bg_secondary)
-                .border_1()
-                .border_color(theme.border_primary)
-                .children(list.into_iter().map(|i| self.render_board_card(i, w, cx))),
-        ])
+        v_flex()
+            .h_full()
+            .child(
+                div().pb_2().child(
+                    TabBar::new("segmented-tabs")
+                        .outline()
+                        .selected_index(self.active_index)
+                        .on_click(cx.listener(Self::handle_tab_change))
+                        .child(
+                            Tab::new()
+                                .label("行业板块")
+                                .prefix(IconName::Building2)
+                                .pl_1(),
+                        )
+                        .child(Tab::new().label("概念板块").prefix(IconName::Bot).pl_1()),
+                ),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    // flex 子项默认 min-height:auto 会被卡片内容顶爆，容器高度等于内容
+                    // 高度时 area 视口 == content，滚动永不触发；min_h_0 钳住高度才有视口
+                    .min_h_0()
+                    .overflow_y_scrollbar()
+                    .grid()
+                    .grid_cols(4)
+                    .gap_3()
+                    .p_3()
+                    .rounded_md()
+                    .bg(theme.bg_secondary)
+                    .border_1()
+                    .border_color(theme.border_primary)
+                    .children(list.into_iter().map(|i| self.render_board_card(i, w, cx))),
+            )
     }
 }

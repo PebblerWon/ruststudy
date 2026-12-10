@@ -1,6 +1,11 @@
 pub fn format_wan_yi_with_decimals(value: f64, decimals: usize) -> String {
     let (num, unit) = if value >= 100_000_000.0 {
-        (value / 100_000_000.0, "亿")
+        let yi = value / 100_000_000.0;
+        if yi >= 100_00.00 {
+            (yi / 100_00.00, "万亿")
+        } else {
+            (value / 100_000_000.0, "亿")
+        }
     } else if value >= 100_000.0 {
         (value / 100_000.0, "万")
     } else {
