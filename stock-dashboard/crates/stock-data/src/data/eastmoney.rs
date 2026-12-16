@@ -365,7 +365,7 @@ impl EastmoneyClient {
                 .unwrap_or(&vec![])
                 .iter()
                 .enumerate()
-                .map(|(i, row)| raw::parse_stock_board_row(row, i + 1)),
+                .map(|(i, row)| raw::parse_stock_board_row(row, i + 1, BoardsType::INDUSTRY)),
         );
         Ok(out)
     }
@@ -384,7 +384,7 @@ impl EastmoneyClient {
                 .unwrap_or(&vec![])
                 .iter()
                 .enumerate()
-                .map(|(i, row)| raw::parse_stock_board_row(row, i + 1)),
+                .map(|(i, row)| raw::parse_stock_board_row(row, i + 1, BoardsType::CONCEPT)),
         );
         Ok(out)
     }
@@ -441,6 +441,14 @@ pub enum BoardsType {
     INDUSTRY,
     CONCEPT,
 }
+impl ToString for BoardsType {
+    fn to_string(&self) -> String {
+        match self {
+            BoardsType::CONCEPT => "概念板块".to_string(),
+            BoardsType::INDUSTRY => "行业板块".to_string(),
+        }
+    }
+}
 impl EastmoneyClient {
     pub async fn get_board_list(&self, get_type: BoardsType) -> Result<Vec<StockBoard>> {
         let is_concept = get_type == BoardsType::CONCEPT;
@@ -485,7 +493,7 @@ impl EastmoneyClient {
                 .unwrap_or(&vec![])
                 .iter()
                 .enumerate()
-                .map(|(i, row)| raw::parse_stock_board_row(row, i + 1)),
+                .map(|(i, row)| raw::parse_stock_board_row(row, i + 1, get_type)),
         );
         Ok(allData)
     }

@@ -1,5 +1,6 @@
 use crate::common::error::{DataError, Result as DataErrorResult};
 use crate::common::models::*;
+use crate::data::eastmoney::BoardsType;
 use crate::data::normalize as norm;
 use chrono::{FixedOffset, NaiveDate, NaiveDateTime, TimeZone};
 use serde::Deserialize;
@@ -264,7 +265,7 @@ pub fn parse_deal_row(row: &Value) -> Option<NorthboundDaily> {
     })
 }
 
-pub fn parse_stock_board_row(row: &Value, rank: usize) -> StockBoard {
+pub fn parse_stock_board_row(row: &Value, rank: usize, board_type: BoardsType) -> StockBoard {
     StockBoard {
         rank: rank,
         name: str_field(row, "f14").trim().to_string(),
@@ -278,6 +279,7 @@ pub fn parse_stock_board_row(row: &Value, rank: usize) -> StockBoard {
         fall_count: f64_field(row, "f105") as u32,
         leading_stock: str_field(row, "f128").trim().to_string(),
         leading_stock_change_percent: f64_field(row, "f136"),
+        board_type: board_type.to_string(),
     }
 }
 

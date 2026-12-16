@@ -1,4 +1,7 @@
-use stock_data::common::types::{SearchResult, SearchResultType};
+use stock_data::{
+    StockBoard,
+    common::types::{SearchResult, SearchResultType},
+};
 
 /// 导航目标值对象：应用级共享类型，壳（app.rs）与各页面（panel）共同引用。
 /// 定义在此处而非 app.rs，避免"页面反向依赖壳"的层级倒挂；
@@ -15,23 +18,27 @@ pub enum DetailTarget {
         code: String,
         name: String,
     },
+    Board(StockBoard),
 }
 
 impl DetailTarget {
     pub fn secid(&self) -> &str {
         match self {
             Self::Index { secid, .. } | Self::Stock { secid, .. } => secid,
+            Self::Board { .. } => "",
         }
     }
 
     pub fn code(&self) -> &str {
         match self {
             Self::Index { code, .. } | Self::Stock { code, .. } => code,
+            Self::Board(t) => &t.code,
         }
     }
     pub fn name(&self) -> &str {
         match self {
             Self::Index { name, .. } | Self::Stock { name, .. } => name,
+            Self::Board(t) => &t.name,
         }
     }
 

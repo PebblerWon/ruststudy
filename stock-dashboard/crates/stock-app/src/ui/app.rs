@@ -12,6 +12,7 @@ use gpui_kit::component::{Icon, IconName};
 use gpui_kit::prelude::FluentBuilder as _;
 
 use crate::bridge::DataBridge;
+use crate::ui::board_detail_panel::BoardDetailPanel;
 use crate::ui::boards_panel::BoardsPanel;
 use crate::ui::detail_panel::DetailPanel;
 use crate::ui::navigation::DetailTarget;
@@ -38,6 +39,25 @@ pub struct StockAppMenuItem {
     /// component::IconName 只是保留子集，无榜单语义图标
     icon: LucideIcon,
 }
+
+pub enum DetailView {
+    Security(Entity<DetailPanel>),
+    Board(Entity<BoardDetailPanel>),
+}
+impl DetailView {
+    pub fn stop_polling(&self, cx: &App) {
+        match self {
+            DetailView::Board(e) => e.read(cx).stop_polling(),
+            DetailView::Security(e) => e.read(cx).stop_polling(),
+        }
+    }
+    pub fn target<'a>(&self, cx: &'a App) -> DetailTarget {
+        match self {
+            DetailView::Board(e) => e.read(cx).target(),
+            DetailView::Security(e) => e.read(cx).target(),
+        }
+    }
+}
 pub struct StockApp {
     collapsed: bool,
     active_key: String,
@@ -47,7 +67,7 @@ pub struct StockApp {
     /// 否则 gpui 丢弃启动闭包后 Arc 归零，runtime 被提前 drop
     _bridge: Arc<DataBridge>,
     app_state: Entity<StockAppState>,
-    detail: Option<Entity<DetailPanel>>,
+    detail: Option<DetailView>,
     search_list: Entity<SearchList>,
     // boards: Entity<BoardsPanel>,
 }
@@ -60,9 +80,11 @@ impl StockApp {
         local_store: Arc<LocalStore>,
     ) -> Self {
         let app_state = cx.new(|cx| StockAppState::new());
-        let overview_panel = cx.new(|cx| OverviewPanel::new(bridge.clone(), cx, app_state.clone()));
+        let overview_panel =
+            cx.new(|cx| OverviewPanel::new(bridge.clone(), app_state.clone(), window, cx));
         let ranklist_panel = cx.new(|cx| RanklistPanel::new(bridge.clone(), window, cx));
-        let boards_panel = cx.new(|cx| BoardsPanel::new(bridge.clone(), window, cx));
+        let boards_panel =
+            cx.new(|cx| BoardsPanel::new(bridge.clone(), app_state.clone(), window, cx));
         let menus = vec![
             StockAppMenuItem {
                 label: "总览".into(),
@@ -124,16 +146,24 @@ impl StockApp {
                 self.close_detail(cx);
             }
             Some(t) => {
-                let stale = self
-                    .detail
-                    .as_ref()
-                    .map_or(true, |p| p.read(cx).target() != &t);
+                let stale = self.detail.as_ref().map_or(true, |p| p.target(cx) != t);
 
                 if stale {
                     self.close_detail(cx);
                     let bridge = self._bridge.clone();
                     let app_state = self.app_state.clone();
-                    self.detail = Some(cx.new(|cx| DetailPanel::new(bridge, t, app_state, cx)))
+                    match t {
+                        DetailTarget::Board(p) => {
+                            self.detail = Some(DetailView::Board(
+                                cx.new(|cx| BoardDetailPanel::new(bridge, p, app_state, cx)),
+                            ))
+                        }
+                        _ => {
+                            self.detail = Some(DetailView::Security(
+                                cx.new(|cx| DetailPanel::new(bridge, t, app_state, cx)),
+                            ))
+                        }
+                    }
                 }
             }
         }
@@ -141,8 +171,7 @@ impl StockApp {
     }
     fn close_detail(&mut self, cx: &mut Context<Self>) {
         if let Some(p) = self.detail.take() {
-            let a = p.read(cx);
-            a.stop_polling();
+            p.stop_polling(cx);
         }
     }
 
@@ -158,7 +187,10 @@ impl StockApp {
             .map(|i| i.panel.clone());
 
         let content_elm = if let Some(detail) = &self.detail {
-            detail.clone().into_any_element()
+            match detail {
+                DetailView::Board(v) => v.clone().into_any_element(),
+                DetailView::Security(v) => v.clone().into_any_element(),
+            }
         } else if let Some(panel) = content_panel {
             match panel {
                 AppPanel::Overview(v) => v.clone().into_any_element(),

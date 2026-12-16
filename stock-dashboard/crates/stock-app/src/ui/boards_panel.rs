@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
 use crate::bridge::{self, DataBridge};
+use crate::ui::navigation::DetailTarget;
 use crate::ui::polling_util;
+use crate::ui::state::StockAppState;
 use crate::ui::theme::{AppThemePalette, theme_palette};
 use crate::utils::format::format_wan_yi;
 use gpui_kit::component::marker::{Marker, MarkerContent, MarkerVariant};
@@ -24,9 +26,16 @@ pub struct BoardsPanel {
     polling_handle: Vec<PollingHandle>,
     industry_boards: Vec<StockBoard>,
     concept_boards: Vec<StockBoard>,
+
+    app_state: Entity<StockAppState>,
 }
 impl BoardsPanel {
-    pub fn new(bridge: Arc<DataBridge>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        bridge: Arc<DataBridge>,
+        app_state: Entity<StockAppState>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         // 表格状态只创建一次；数据更新走 delegate_mut，滚动位置才不会丢
 
         let handel1 = polling_util::spawn_polling_loop(
@@ -52,6 +61,7 @@ impl BoardsPanel {
             active_index: 0,
             industry_boards: vec![],
             concept_boards: vec![],
+            app_state,
         }
     }
     fn handle_tab_change(&mut self, active_idx: &usize, _: &mut Window, cx: &mut Context<Self>) {
@@ -75,6 +85,11 @@ impl BoardsPanel {
             true => theme.color_rise,
             false => theme.color_fall,
         };
+        let leading_stock_color = match item.leading_stock_change_percent >= 0.0 {
+            true => theme.color_rise,
+            false => theme.color_fall,
+        };
+        let target_item = item.clone();
         v_flex()
             .id(item.code.clone())
             .p_3()
@@ -153,6 +168,31 @@ impl BoardsPanel {
                     ),
             )
             .child(div().w_full().h_px().bg(theme.border_primary))
+            .child(
+                h_flex()
+                    .items_center()
+                    .text_xs()
+                    .gap_2()
+                    .child(div().text_color(theme.text_tertiary).child("领涨"))
+                    .child(
+                        div()
+                            .text_color(theme.text_secondary)
+                            .child(item.leading_stock.clone()),
+                    )
+                    .child(
+                        div()
+                            .ml_auto()
+                            .text_color(leading_stock_color)
+                            .child(format!("{:+.2}%", item.leading_stock_change_percent)),
+                    ),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.app_state.update(cx, |s, cx| {
+                    // s.active_detail = Some(DetailTarget::)
+                    s.active_detail = Some(DetailTarget::Board(target_item.clone()));
+                    cx.notify();
+                })
+            }))
     }
 }
 impl Render for BoardsPanel {

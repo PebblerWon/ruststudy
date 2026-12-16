@@ -44,8 +44,9 @@ pub struct OverviewPanel {
 impl OverviewPanel {
     pub fn new(
         bridge: Arc<DataBridge>,
-        cx: &mut Context<Self>,
         app_state: Entity<StockAppState>,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> Self {
         let polling_handle1 = spawn_polling_loop(
             bridge.clone(),
@@ -406,7 +407,9 @@ impl OverviewPanel {
                             "{}%",
                             Self::pct(
                                 self.north_deal.as_ref().map_or(0.0, |d| d.total_wan),
-                                self.market_snapshot.as_ref().map_or(0.0, |s| s.total_amount),
+                                self.market_snapshot
+                                    .as_ref()
+                                    .map_or(0.0, |s| s.total_amount),
                             )
                         )),
                         div()
@@ -510,9 +513,7 @@ impl OverviewPanel {
                     .gap_2()
                     .text_2xl()
                     .text_color(theme.text_secondary)
-                    .child(
-                        strongest_board.map_or("--".to_string(), |s| s.name.to_string()),
-                    ),
+                    .child(strongest_board.map_or("--".to_string(), |s| s.name.to_string())),
             )
             .child(
                 h_flex()

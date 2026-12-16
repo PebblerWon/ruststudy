@@ -75,8 +75,8 @@ impl DetailPanel {
         }
     }
 
-    pub fn target(&self) -> &DetailTarget {
-        &self.target
+    pub fn target(&self) -> DetailTarget {
+        self.target.clone()
     }
 
     pub fn go_back(&self, cx: &mut Context<Self>) {

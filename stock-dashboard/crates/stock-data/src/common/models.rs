@@ -243,6 +243,7 @@ pub struct StockBoard {
     pub fall_count: u32,
     pub leading_stock: String,
     pub leading_stock_change_percent: f64,
+    pub board_type: String,
 }
 
 /// 详情页快照（行情头）——指数/个股通用，按 secid 参数化
