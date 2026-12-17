@@ -128,13 +128,37 @@ impl StockApp {
             )
         });
 
+        let mock_board_detail_target = stock_data::StockBoard {
+            rank: 1,
+            name: "横向通用软件".to_string(),
+            code: "BK1448".to_string(),
+            price: 123456.789,
+            change: 12.34,
+            change_percent: 1.23,
+            total_market_cap: 12345678.9,
+            turnover_rate: 1.23,
+            rise_count: 12,
+            fall_count: 34,
+            leading_stock: "测试123".to_string(),
+            leading_stock_change_percent: 12.34,
+            board_type: "行业板块".to_string(),
+        };
+        let mock_board_detail = cx.new(|cx| {
+            BoardDetailPanel::new(
+                bridge.clone(),
+                mock_board_detail_target,
+                app_state.clone(),
+                cx,
+            )
+        });
         Self {
             collapsed: false,
             active_key: menus[2].key.clone(),
             menus,
             _bridge: bridge.clone(),
             app_state,
-            detail: None,
+            // detail: None,
+            detail: Some(DetailView::Board(mock_board_detail)),
             search_list,
         }
     }

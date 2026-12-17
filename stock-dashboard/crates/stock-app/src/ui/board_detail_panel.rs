@@ -61,6 +61,11 @@ impl BoardDetailPanel {
             false => theme.color_fall,
         };
         h_flex()
+            .p_4()
+            .bg(theme.bg_secondary)
+            .border_1()
+            .border_color(theme.border_primary)
+            .rounded_lg()
             .items_center()
             .gap_3()
             .child(
@@ -78,7 +83,7 @@ impl BoardDetailPanel {
                     .child(div().text_lg().font_bold().child(item.name.clone()))
                     .child(
                         div()
-                            .w_auto()
+                            .self_start()
                             .text_xs()
                             .bg(theme.bg_tertiary)
                             .text_color(theme.text_tertiary)
@@ -123,7 +128,7 @@ impl BoardDetailPanel {
                             ),
                     )
                     .child(
-                        v_flex().child("涨/跌").child(
+                        v_flex().text_xs().text_center().child("涨/跌").child(
                             h_flex()
                                 .gap_1()
                                 .text_color(theme.color_rise)
