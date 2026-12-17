@@ -179,6 +179,14 @@ pub fn mark_last_bar_open(klines: &mut [Kline], now_ms: i64) {
         }
     }
 }
+/**
+ * 通用 K 线 CSV 解析器
+ */
+pub fn parse_em_kline_csv(row: &Value) -> DataErrorResult<Kline> {
+    let line = row.as_str().unwrap_or("");
+    let res = parse_kline_line(line, Interval::D1);
+    res
+}
 
 /// 一行分时 CSV："2026-10-23 09:31,1311.50,1321.00,1323.65,1310.00,986,129903055.00,1314.441"
 /// 顺序（fields2）：f51 时间, f52 开, f53 现价, f54 高, f55 低, f56 量(手), f57 额(元), f58 均价

@@ -20,6 +20,8 @@ const BASE_DC: &str = "https://datacenter-web.eastmoney.com/api/data/v1/get";
 const HIS_UT: &str = "b2884a393a59ad64002292a3e90d46a5";
 
 const EM_BOARD_LIST_URL: &str = "https://17.push2.eastmoney.com/api/qt/clist/get";
+const EM_BOARD_KLINE_URL: &str = "https://7.push2his.eastmoney.com/api/qt/stock/kline/get";
+const EM_BOARD_TRENDS_URL: &str = "https://push2his.eastmoney.com/api/qt/stock/trends2/get";
 
 #[derive(Clone)]
 pub struct EastmoneyClient {
@@ -497,8 +499,75 @@ impl EastmoneyClient {
         );
         Ok(allData)
     }
+
+    pub async fn get_board_kline(
+        &self,
+        board_code: &str,
+        period: KlinePeriod,
+    ) -> Result<Vec<Kline>> {
+        // let period =period.to_string();
+        let adjust = "";
+        let start_date = "19700101";
+        let end_date = "20500101";
+        let secid = format!("90.{}", board_code);
+        let klt = period.get_period_code();
+        let mut params = vec![
+            ("secid", secid.as_ref()),
+            ("fields1", "f1,f2,f3,f4,f5,f6"),
+            ("fields2", "f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61"),
+            ("klt", klt.as_ref()),
+            ("fqt", "0"),
+            ("beg", start_date),
+            ("end", end_date),
+            ("smplmt", "10000"),
+            ("lmt", "1000000"),
+        ];
+
+        let url = Url::parse_with_params(EM_BOARD_KLINE_URL, &params)
+            .expect("")
+            .to_string();
+        let v = self.get_json(&url).await?;
+        let data = raw::take_data(&v, "kline/get")?;
+        let name = raw::str_field(&v, "name");
+        let code = raw::str_field(&v, "code");
+        let rows = data["klines"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+        let kline_list = rows
+            .iter()
+            .filter_map(|row| match raw::parse_em_kline_csv(row) {
+                Ok(k) => Some(k),
+                Err(e) => {
+                    tracing::warn!(error = %e, "skip malformed kline row");
+                    None
+                }
+            })
+            .collect();
+        Ok(kline_list)
+    }
 }
 
+pub enum KlinePeriod {
+    DAILY,
+    WEEKLY,
+    MONTHLY,
+}
+impl KlinePeriod {
+    fn get_period_code(&self) -> String {
+        match self {
+            Self::DAILY => format!("101"),
+            Self::WEEKLY => format!("102"),
+            Self::MONTHLY => format!("103"),
+        }
+    }
+}
+impl ToString for KlinePeriod {
+    fn to_string(&self) -> String {
+        match self {
+            Self::DAILY => format!("daily"),
+            Self::WEEKLY => format!("weekly"),
+            Self::MONTHLY => format!("monthly"),
+        }
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -545,5 +614,14 @@ mod tests {
         let data = raw::take_data(&v, "clist/get").unwrap();
 
         println!("get_board_list {:?}", data);
+    }
+
+    #[tokio::test]
+    async fn test_board_kline() {
+        let client = EastmoneyClient::new().unwrap();
+        let board_code = "BK1448".to_string();
+        let period = KlinePeriod::DAILY;
+        let data = client.get_board_kline(&board_code, period).await.unwrap();
+        println!("{:?}", data);
     }
 }

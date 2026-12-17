@@ -8,9 +8,10 @@ use gpui_kit::{
     prelude::FluentBuilder,
     *,
 };
-use stock_data::{DetailQuote, PollingHandle, StockBoard};
+use stock_data::{DetailQuote, Kline, PollingHandle, StockBoard};
 
 use crate::utils::format::format_wan_yi;
+use crate::utils::local_store::LocalStore;
 use crate::{
     bridge::DataBridge,
     ui::{navigation::DetailTarget, polling_util, state::StockAppState, theme::theme_palette},
@@ -21,6 +22,8 @@ pub struct BoardDetailPanel {
     app_state: Entity<StockAppState>,
     _bridge: Arc<DataBridge>,
     polling_handle: Vec<PollingHandle>,
+    local_store: Arc<LocalStore>,
+    klines: Option<Vec<Kline>>,
     detail: Option<DetailQuote>,
 }
 
@@ -28,26 +31,36 @@ impl BoardDetailPanel {
     pub fn new(
         bridge: Arc<DataBridge>,
         target: StockBoard,
+        local_store: Arc<LocalStore>,
         app_state: Entity<StockAppState>,
         cx: &mut Context<Self>,
     ) -> Self {
-        // let secid1 = target.secid().to_string();
-        // let p1 = polling_util::spawn_polling_loop(
-        //     bridge.clone(),
-        //     cx,
-        //     move |bridge, tx| bridge.start_polling_quote_detail(secid1.clone(), tx),
-        //     |view, data, _cx| {
-        //         // println!("start_polling_quote_detail {:?}", data);
+        let board_type_code = target.code.clone();
+        // let p1 = bridge.get_board_daily_kline(board_type_code);
 
-        //         view.detail = Some(data);
-        //     },
-        // );
-
+        let bridge1 = bridge.clone();
+        cx.spawn(async move |this, cx| {
+            let klines = bridge1.get_board_daily_kline(board_type_code).await;
+            // view 已关闭时弱引用升级失败，静默丢弃即可
+            let _ = this.update(cx, |s, cx| {
+                s.klines = match klines {
+                    Ok(list) => Some(list),
+                    Err(e) => {
+                        tracing::warn!(error = %e, "拉取板块日 K 线失败");
+                        None
+                    }
+                };
+                cx.notify();
+            });
+        })
+        .detach();
         Self {
             target,
             app_state: app_state.clone(),
-            _bridge: bridge,
+            _bridge: bridge.clone(),
             polling_handle: vec![],
+            local_store,
+            klines: None,
             detail: None,
         }
     }

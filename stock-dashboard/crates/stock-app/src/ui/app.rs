@@ -69,6 +69,7 @@ pub struct StockApp {
     app_state: Entity<StockAppState>,
     detail: Option<DetailView>,
     search_list: Entity<SearchList>,
+    local_store: Arc<LocalStore>,
     // boards: Entity<BoardsPanel>,
 }
 
@@ -147,6 +148,7 @@ impl StockApp {
             BoardDetailPanel::new(
                 bridge.clone(),
                 mock_board_detail_target,
+                local_store.clone(),
                 app_state.clone(),
                 cx,
             )
@@ -160,6 +162,7 @@ impl StockApp {
             // detail: None,
             detail: Some(DetailView::Board(mock_board_detail)),
             search_list,
+            local_store: local_store.clone(),
         }
     }
 
@@ -178,9 +181,15 @@ impl StockApp {
                     let app_state = self.app_state.clone();
                     match t {
                         DetailTarget::Board(p) => {
-                            self.detail = Some(DetailView::Board(
-                                cx.new(|cx| BoardDetailPanel::new(bridge, p, app_state, cx)),
-                            ))
+                            self.detail = Some(DetailView::Board(cx.new(|cx| {
+                                BoardDetailPanel::new(
+                                    bridge,
+                                    p,
+                                    self.local_store.clone(),
+                                    app_state,
+                                    cx,
+                                )
+                            })))
                         }
                         _ => {
                             self.detail = Some(DetailView::Security(

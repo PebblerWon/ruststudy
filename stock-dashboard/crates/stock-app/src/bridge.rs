@@ -1,7 +1,10 @@
 use std::sync::Arc;
 use stock_data::{
-    DataError, DetailQuote, EastmoneyClient, PollingHandle, StockBoard, TencentClient, TimeLine,
-    common::types::SearchResult, data::eastmoney::BoardsType, spawn_polling,
+    DataError, DetailQuote, EastmoneyClient, Kline, PollingHandle, StockBoard, TencentClient,
+    TimeLine,
+    common::types::SearchResult,
+    data::eastmoney::{BoardsType, KlinePeriod},
+    spawn_polling,
 };
 
 use crate::models::NorthDeal;
@@ -257,5 +260,16 @@ impl DataBridge {
                 },
             )
         })
+    }
+
+    /// 真 IO 在 tokio runtime 内执行（reqwest future 需要 tokio reactor 驱动，
+    /// gpui executor 上直接 poll 会 panic）；本 future 仅等待 JoinHandle，
+    /// 无 tokio 上下文也能安全 poll。
+    pub async fn get_board_daily_kline(&self, code: String) -> Result<Vec<Kline>, DataError> {
+        let client = self.client.clone();
+        self.rt
+            .spawn(async move { client.get_board_kline(&code, KlinePeriod::DAILY).await })
+            .await
+            .map_err(|e| DataError::ProcessError(format!("kline 后台任务异常: {e}")))?
     }
 }
